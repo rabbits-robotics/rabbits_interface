@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -33,11 +34,11 @@ protected:
     MakeNode(-1, -1);
   }
 
-  // lean_left_button / lean_right_button を指定してノードを作り直す
-  void MakeNode(int lean_left, int lean_right)
+  // lean_left_button / lean_right_button（と追加のパラメータ）を指定してノードを作り直す
+  void MakeNode(int lean_left, int lean_right, std::vector<rclcpp::Parameter> extra = {})
   {
     node_.reset();
-    auto options = rclcpp::NodeOptions().parameter_overrides({
+    std::vector<rclcpp::Parameter> params = {
       rclcpp::Parameter("max_omni_vel", 1.0),
       rclcpp::Parameter("max_omni_rot_vel", 2.0),
       rclcpp::Parameter("max_yaw_rot_vel", 3.0),
@@ -47,8 +48,24 @@ protected:
       rclcpp::Parameter("lean_roll", 0.15),
       rclcpp::Parameter("lean_left_button", lean_left),
       rclcpp::Parameter("lean_right_button", lean_right),
-    });
-    node_ = std::make_shared<Gamepad>(options);
+    };
+    params.insert(params.end(), extra.begin(), extra.end());
+    node_ = std::make_shared<Gamepad>(rclcpp::NodeOptions().parameter_overrides(params));
+  }
+
+  // 汎用 HID で読まれた DS4 互換機（config/gamepad/onefun_ps4.yaml と同じ並び）
+  void MakeOnefunNode()
+  {
+    MakeNode(10, 11, {
+      rclcpp::Parameter("axis_right_x", 2),
+      rclcpp::Parameter("axis_l2", 3),
+      rclcpp::Parameter("axis_r2", 4),
+      rclcpp::Parameter("axis_right_y", 5),
+      rclcpp::Parameter("button_square", 0),
+      rclcpp::Parameter("button_cross", 1),
+      rclcpp::Parameter("button_circle", 2),
+      rclcpp::Parameter("button_triangle", 3),
+      });
   }
 
   void TearDown() override
@@ -182,6 +199,45 @@ TEST_F(GamepadTest, LeanButtonOutOfRangeIsIgnored)
   EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);
 }
 
+TEST_F(GamepadTest, LayoutParametersRemapAxes)
+{
+  MakeOnefunNode();
+  auto joy = MakeJoy();
+  joy.axes[2] = 10.0f;  // 右スティック X → yaw 1.0
+  joy.axes[3] = 1.0f;   // L2 離し
+  joy.axes[4] = -1.0f;  // R2 全押し → 旋回 +2.0
+  const auto cmd = Update(joy);
+  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(cmd, "yaw_joint"));
+  EXPECT_DOUBLE_EQ(2.0, cmd.chassis_vel.z);
+}
+
+TEST_F(GamepadTest, LayoutParametersRemapButtons)
+{
+  MakeOnefunNode();
+  auto joy = MakeJoy();
+  joy.buttons[1] = 1;  // ×
+  EXPECT_EQ(1, GetMode(Update(joy), "chassis"));
+  joy.buttons[1] = 0;
+  joy.buttons[0] = 1;  // □
+  EXPECT_FLOAT_EQ(0.0f, Update(joy).body_height);
+  joy.buttons[0] = 0;
+  joy.buttons[2] = 1;  // ○
+  EXPECT_EQ(2, GetMode(Update(joy), "load"));
+  joy.buttons[2] = 0;
+  joy.buttons[3] = 1;  // △
+  EXPECT_EQ(0, GetMode(Update(joy), "speed"));
+}
+
+TEST_F(GamepadTest, LayoutDefaultIsDualShock4)
+{
+  auto joy = MakeJoy();
+  joy.buttons[0] = 1;  // × は 0 のまま
+  joy.axes[3] = 10.0f;  // 右スティック X は 3 のまま
+  const auto cmd = Update(joy);
+  EXPECT_EQ(1, GetMode(cmd, "chassis"));
+  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(cmd, "yaw_joint"));
+}
+
 TEST_F(GamepadTest, Axis3SetsYaw)
 {
   auto joy = MakeJoy();
@@ -286,6 +342,23 @@ TEST_F(GamepadTest, TimerCBPublishesReferenceCommand)
   }
   ASSERT_NE(received, nullptr);
   EXPECT_EQ(received->joint_name.size(), 2u);
+}
+
+TEST_F(GamepadTest, StaleJoyStopsPublishing)
+{
+  // joy が止まった（USB 抜け）ら指令を出さない → ファームの途絶で止まる
+  int count = 0;
+  auto sub = node_->create_subscription<ReferenceCommand>(
+    "reference_command", 10, [&](ReferenceCommand::SharedPtr) {count++;});
+  node_->JoyCB(std::make_shared<sensor_msgs::msg::Joy>(MakeJoy()));
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));  // JOY_TIMEOUT_S = 0.2
+  node_->TimerCB();
+  const auto start = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(100)) {
+    rclcpp::spin_some(node_);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(count, 0);
 }
 
 TEST_F(GamepadTest, NoJointStatesPublished)

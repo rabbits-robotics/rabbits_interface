@@ -20,20 +20,29 @@
 
 操作の割り当て（機体側の仕様は robot_ws/gamma の README「操作と制御の仕様」）:
 
-| 操作 | キーボード・マウス（`game_client_node`） | ゲームパッド（`gamepad_node`、DualShock 4 の joy_linux 配列） |
-|---|---|---|
-| 並進 | W / A / S / D | 十字キー（axes 6 / 7）、左スティック（axes 0 / 1） |
-| 旋回 | Z / C | L2 / R2（axes 2 / 5） |
-| 視点 | マウス | 右スティック（axes 3 / 4） |
-| 射出 | 右クリック | R1（button 5） |
-| 装填 | 左クリック（右クリック中、熱量に余裕があるとき） | L1（button 4） |
-| 逆転 | R | ○（button 1） |
-| 無限回転（押している間） | Space | ×（button 0） |
-| しゃがみ（押している間） | Shift | □（button 3） |
-| 歩き（押している間） | Ctrl | △（button 2） |
-| リーン 左 / 右 | Q / E | 背面ボタン（`lean_left_button` / `lean_right_button` に番号を入れる。既定 -1 = 無し） |
+| 操作 | キーボード・マウス（`game_client_node`） | ゲームパッド（`gamepad_node`） | 番号のパラメータ |
+|---|---|---|---|
+| 並進 | W / A / S / D | 十字キー、左スティック | `axis_dpad_x / y`、`axis_left_x / y` |
+| 旋回 | Z / C | L2 / R2 | `axis_l2`、`axis_r2` |
+| 視点 | マウス | 右スティック | `axis_right_x / y` |
+| 射出 | 右クリック | R1 | `button_r1` |
+| 装填 | 左クリック（右クリック中、熱量に余裕があるとき） | L1 | `button_l1` |
+| 逆転 | R | ○ | `button_circle` |
+| 無限回転（押している間） | Space | × | `button_cross` |
+| しゃがみ（押している間） | Shift | □ | `button_square` |
+| 歩き（押している間） | Ctrl | △ | `button_triangle` |
+| リーン 左 / 右 | Q / E | 背面ボタン | `lean_left_button` / `lean_right_button`（-1 = 無し） |
 
-bridge の `firmware_reboot`（ファームの再起動検出）を受けたら、視点の目標を 0 に戻す（ファーム側の基準も起動時の向きになるため）。
+ゲームパッドの番号（joy の `axes` / `buttons` の添字）は機種と Linux のドライバで変わるので、組み合わせを `config/gamepad/<名前>.yaml` に置き、launch の `gamepad:=<名前>` で選ぶ（既定 `dualshock4`）。
+
+| YAML | 機種と環境 |
+|---|---|
+| `dualshock4` | DualShock 4 を専用ドライバ（hid-sony / hid-playstation）で読む環境。`gamepad_node` の既定値と同じ |
+| `onefun_ps4` | Onefun の PS4 互換機（背面ボタン付き）を WSL2（汎用 HID）で読んだ並び。背面ボタンは本体のマクロで L3 / R3 に登録 |
+
+新しい機種や環境を足すとき: `ros2 run joy_linux joy_linux_node` と `ros2 topic echo /joy` を動かし、ボタンを 1 つずつ押して変わる添字を記録 → YAML を 1 つ足す → この表に 1 行。
+
+bridge の `firmware_reboot`（ファームの再起動検出）を受けたら、視点の目標を 0 に戻す（ファーム側の基準も起動時の向きになるため）。`joy` が 0.2 s 止まったら（USB 抜け）指令を出さず、ファームの途絶（0.5 s）で機体を止める。
 
 パラメータ（launch の引数）: `max_omni_vel` [m/s]、`max_omni_rot_vel` [rad/s]、`max_yaw_rot_vel`、`max_pitch_rot_vel`、`walk_scale`（歩きの速度倍率、既定 0.4）、`body_height_default`（既定 0.5）、`lean_roll`（既定 0.15 rad）、`fire_heat`（game_client のみ）、`lean_left_button` / `lean_right_button`（gamepad のみ）。
 

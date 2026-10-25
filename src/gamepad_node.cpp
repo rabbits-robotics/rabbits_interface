@@ -22,9 +22,22 @@ Gamepad::Gamepad(const rclcpp::NodeOptions & options)
   walk_scale_ = this->declare_parameter("walk_scale", 0.4);
   body_height_default_ = this->declare_parameter("body_height_default", 0.5);
   lean_roll_ = this->declare_parameter("lean_roll", 0.15);
-  lean_left_button_ = static_cast<int>(this->declare_parameter<int64_t>("lean_left_button", -1));
-  lean_right_button_ =
-    static_cast<int>(this->declare_parameter<int64_t>("lean_right_button", -1));
+  lean_left_button_ = DeclareIndex("lean_left_button", -1);
+  lean_right_button_ = DeclareIndex("lean_right_button", -1);
+  layout_.left_x = DeclareIndex("axis_left_x", DEFAULT_LAYOUT.left_x);
+  layout_.left_y = DeclareIndex("axis_left_y", DEFAULT_LAYOUT.left_y);
+  layout_.l2 = DeclareIndex("axis_l2", DEFAULT_LAYOUT.l2);
+  layout_.right_x = DeclareIndex("axis_right_x", DEFAULT_LAYOUT.right_x);
+  layout_.right_y = DeclareIndex("axis_right_y", DEFAULT_LAYOUT.right_y);
+  layout_.r2 = DeclareIndex("axis_r2", DEFAULT_LAYOUT.r2);
+  layout_.dpad_x = DeclareIndex("axis_dpad_x", DEFAULT_LAYOUT.dpad_x);
+  layout_.dpad_y = DeclareIndex("axis_dpad_y", DEFAULT_LAYOUT.dpad_y);
+  layout_.cross = DeclareIndex("button_cross", DEFAULT_LAYOUT.cross);
+  layout_.circle = DeclareIndex("button_circle", DEFAULT_LAYOUT.circle);
+  layout_.triangle = DeclareIndex("button_triangle", DEFAULT_LAYOUT.triangle);
+  layout_.square = DeclareIndex("button_square", DEFAULT_LAYOUT.square);
+  layout_.l1 = DeclareIndex("button_l1", DEFAULT_LAYOUT.l1);
+  layout_.r1 = DeclareIndex("button_r1", DEFAULT_LAYOUT.r1);
 
   view_.SetPitchLimits(-static_cast<float>(M_PI) / 12.0f, static_cast<float>(M_PI) / 6.0f);
 
@@ -42,6 +55,7 @@ Gamepad::Gamepad(const rclcpp::NodeOptions & options)
 void Gamepad::JoyCB(const sensor_msgs::msg::Joy::SharedPtr msg)
 {
   joy_msg_ = *msg;
+  last_joy_time_ = this->now();
 }
 
 void Gamepad::FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr)
@@ -50,12 +64,21 @@ void Gamepad::FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr)
   view_.Reset({0.0f, 0.0f, 0.0f});
 }
 
+int Gamepad::DeclareIndex(const char * name, int default_value)
+{
+  return static_cast<int>(this->declare_parameter<int64_t>(name, default_value));
+}
+
 void Gamepad::TimerCB()
 {
   rabbits_msgs::msg::ReferenceCommand cmd;
-  if (joy_msg_.axes.size() >= MIN_AXES && joy_msg_.buttons.size() >= MIN_BUTTONS) {
-    UpdateCmdVel(cmd);
+  if (joy_msg_.axes.empty() || joy_msg_.buttons.empty()) {
+    return;  // joy をまだ受けていない
   }
+  if ((this->now() - last_joy_time_).seconds() > JOY_TIMEOUT_S) {
+    return;  // joy が止まった（USB 抜け）: 指令を出さず、ファームの途絶（0.5 s）で止める
+  }
+  UpdateCmdVel(cmd);
 }
 
 bool Gamepad::Pressed(int button) const
@@ -64,29 +87,34 @@ bool Gamepad::Pressed(int button) const
          joy_msg_.buttons[static_cast<size_t>(button)] != 0;
 }
 
+float Gamepad::Axis(int axis) const
+{
+  return (axis >= 0 && static_cast<size_t>(axis) < joy_msg_.axes.size()) ?
+         joy_msg_.axes[static_cast<size_t>(axis)] : 0.0f;
+}
+
 void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
 {
-  const auto & axes = joy_msg_.axes;
   rabbits_interface::InitReference(cmd, body_height_default_);
 
   // --- 足回り（△ で歩き: 速度を落として speed = 0）
-  const bool walk = Pressed(BUTTON_TRIANGLE);
+  const bool walk = Pressed(layout_.triangle);
   const double vel = max_omni_vel_ * (walk ? walk_scale_ : 1.0);
   const double rot = max_omni_rot_vel_ * (walk ? walk_scale_ : 1.0);
   // 並進（左スティック基本、十字キーで上書き）
-  cmd.chassis_vel.x = vel * axes.at(AXIS_LEFT_Y);
-  cmd.chassis_vel.y = vel * axes.at(AXIS_LEFT_X);
-  if (axes.at(AXIS_DPAD_Y) != 0.0) {
-    cmd.chassis_vel.x = vel * axes.at(AXIS_DPAD_Y);
+  cmd.chassis_vel.x = vel * Axis(layout_.left_y);
+  cmd.chassis_vel.y = vel * Axis(layout_.left_x);
+  if (Axis(layout_.dpad_y) != 0.0f) {
+    cmd.chassis_vel.x = vel * Axis(layout_.dpad_y);
   }
-  if (axes.at(AXIS_DPAD_X) != 0.0) {
-    cmd.chassis_vel.y = vel * axes.at(AXIS_DPAD_X);
+  if (Axis(layout_.dpad_x) != 0.0f) {
+    cmd.chassis_vel.y = vel * Axis(layout_.dpad_x);
   }
   // 旋回（トリガーは離して +1、全押しで -1）
-  cmd.chassis_vel.z = rot * 0.5 * (1.0 - axes.at(AXIS_R2)) - rot * 0.5 * (1.0 - axes.at(AXIS_L2));
+  cmd.chassis_vel.z = rot * 0.5 * (1.0 - Axis(layout_.r2)) - rot * 0.5 * (1.0 - Axis(layout_.l2));
 
   // --- 車体姿勢（□ でしゃがみ、背面ボタンでリーン）
-  if (Pressed(BUTTON_SQUARE)) {
+  if (Pressed(layout_.square)) {
     cmd.body_height = 0.0f;
   }
   if (Pressed(lean_left_button_)) {
@@ -97,21 +125,21 @@ void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
 
   // --- 視点（右スティック分を積分）
   view_.AddDelta(
-    static_cast<float>(axes.at(AXIS_RIGHT_X) * YAW_RAD_PER_UNIT),
-    static_cast<float>(axes.at(AXIS_RIGHT_Y) * PITCH_RAD_PER_UNIT));
+    static_cast<float>(Axis(layout_.right_x) * YAW_RAD_PER_UNIT),
+    static_cast<float>(Axis(layout_.right_y) * PITCH_RAD_PER_UNIT));
   const rabcl::Attitude view = view_.Get();
   rabbits_interface::SetJointPosition(cmd, YAW_JOINT, view.yaw);
   rabbits_interface::SetJointPosition(cmd, PITCH_JOINT, view.pitch);
 
   // --- 動作モード
-  rabbits_interface::SetMode(cmd, MODE_FIRE, Pressed(BUTTON_R1) ? 1 : 0);
-  uint8_t load = Pressed(BUTTON_L1) ? 1 : 0;
-  if (Pressed(BUTTON_CIRCLE)) {
+  rabbits_interface::SetMode(cmd, MODE_FIRE, Pressed(layout_.r1) ? 1 : 0);
+  uint8_t load = Pressed(layout_.l1) ? 1 : 0;
+  if (Pressed(layout_.circle)) {
     load = 2;
   }
   rabbits_interface::SetMode(cmd, MODE_LOAD, load);
   rabbits_interface::SetMode(cmd, MODE_SPEED, walk ? 0 : 1);
-  rabbits_interface::SetMode(cmd, MODE_CHASSIS, Pressed(BUTTON_CROSS) ? 1 : 0);
+  rabbits_interface::SetMode(cmd, MODE_CHASSIS, Pressed(layout_.cross) ? 1 : 0);
 
   cmd.header.stamp = get_clock()->now();
   cmd_pub_->publish(cmd);

@@ -11,11 +11,11 @@
 
 #include <rabcl/controller/view_target.hpp>
 
-// ゲームパッド（sensor_msgs/Joy、joy_linux の DualShock 4 配列）を ReferenceCommand に変換して
-// reference_command に出す。デバッグ用。割り当て:
-//   十字キー（axes 6 / 7）/ 左スティック（axes 0 / 1）並進、L2 / R2（axes 2 / 5）旋回、
-//   右スティック（axes 3 / 4）視点、R1 射出、L1 装填、○ 逆転、× 無限回転、△ 歩き、□ しゃがみ、
-//   リーン左 / 右は lean_left_button / lean_right_button（背面ボタンの番号。-1 = 無し）
+// ゲームパッド（sensor_msgs/Joy）を ReferenceCommand に変換して reference_command に出す。デバッグ用。
+// 割り当て: 十字キー / 左スティック並進、L2 / R2 旋回、右スティック視点、R1 射出、L1 装填、○ 逆転、
+//   × 無限回転、△ 歩き、□ しゃがみ、リーン左 / 右は lean_left_button / lean_right_button（-1 = 無し）。
+// 軸とボタンの番号（joy の axes / buttons の添字）は機種とドライバで変わるので axis_* / button_* パラメータで
+// 受ける。組み合わせは config/gamepad/<機種>.yaml に置く。既定は Linux の DS4 専用ドライバの並び
 class Gamepad : public rclcpp::Node
 {
 public:
@@ -29,27 +29,22 @@ public:
   void UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd);
 
 private:
-  // joy_linux の DualShock 4 配列
-  static constexpr size_t AXIS_LEFT_X = 0;
-  static constexpr size_t AXIS_LEFT_Y = 1;
-  static constexpr size_t AXIS_L2 = 2;
-  static constexpr size_t AXIS_RIGHT_X = 3;
-  static constexpr size_t AXIS_RIGHT_Y = 4;
-  static constexpr size_t AXIS_R2 = 5;
-  static constexpr size_t AXIS_DPAD_X = 6;
-  static constexpr size_t AXIS_DPAD_Y = 7;
-  static constexpr size_t BUTTON_CROSS = 0;
-  static constexpr size_t BUTTON_CIRCLE = 1;
-  static constexpr size_t BUTTON_TRIANGLE = 2;
-  static constexpr size_t BUTTON_SQUARE = 3;
-  static constexpr size_t BUTTON_L1 = 4;
-  static constexpr size_t BUTTON_R1 = 5;
-  static constexpr size_t MIN_AXES = 8;
-  static constexpr size_t MIN_BUTTONS = 6;
+  // 軸とボタンの番号。構築時に axis_* / button_* パラメータで決まる
+  struct Layout
+  {
+    int left_x, left_y, l2, right_x, right_y, r2, dpad_x, dpad_y;
+    int cross, circle, triangle, square, l1, r1;
+  };
+  // 既定（Linux の DS4 専用ドライバ hid-sony / hid-playstation の並び）
+  static constexpr Layout DEFAULT_LAYOUT = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5};
+
+  int DeclareIndex(const char * name, int default_value);
+  float Axis(int axis) const;  // 範囲外は 0
+  static constexpr double JOY_TIMEOUT_S = 0.2;  // joy がこれだけ止まったら（USB 抜け）指令を出さない → ファームの途絶で止まる
   static constexpr double YAW_RAD_PER_UNIT = 1.0 / 10.0;    // 右スティック X 1.0 で 1 周期あたり
   static constexpr double PITCH_RAD_PER_UNIT = 1.0 / 20.0;  // 右スティック Y
 
-  bool Pressed(int button) const;
+  bool Pressed(int button) const;  // 範囲外・-1 は false
 
   rclcpp::Publisher<rabbits_msgs::msg::ReferenceCommand>::SharedPtr cmd_pub_;
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
@@ -65,8 +60,10 @@ private:
   double lean_roll_;  // リーンのロール [rad]
   int lean_left_button_;   // -1 = 無し
   int lean_right_button_;  // -1 = 無し
+  Layout layout_;
 
   sensor_msgs::msg::Joy joy_msg_;
+  rclcpp::Time last_joy_time_{0, 0, RCL_ROS_TIME};
   rabcl::ViewTarget view_;  // 視点の目標（右スティックで積分）
 };
 
