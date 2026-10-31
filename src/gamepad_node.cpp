@@ -39,7 +39,8 @@ Gamepad::Gamepad(const rclcpp::NodeOptions & options)
   layout_.l1 = DeclareIndex("button_l1", DEFAULT_LAYOUT.l1);
   layout_.r1 = DeclareIndex("button_r1", DEFAULT_LAYOUT.r1);
 
-  view_.SetPitchLimits(-static_cast<float>(M_PI) / 12.0f, static_cast<float>(M_PI) / 6.0f);
+  // pitch は REP-103（前が下がると正）。見上げ 30°、見下ろし 15° まで
+  view_.SetPitchLimits(-static_cast<float>(M_PI) / 6.0f, static_cast<float>(M_PI) / 12.0f);
 
   cmd_pub_ = this->create_publisher<rabbits_msgs::msg::ReferenceCommand>("reference_command", 10);
   joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(
@@ -56,6 +57,8 @@ void Gamepad::JoyCB(const sensor_msgs::msg::Joy::SharedPtr msg)
 {
   joy_msg_ = *msg;
   last_joy_time_ = this->now();
+  l2_seen_ = l2_seen_ || Axis(layout_.l2) != 0.0f;
+  r2_seen_ = r2_seen_ || Axis(layout_.r2) != 0.0f;
 }
 
 void Gamepad::FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr)
@@ -93,6 +96,11 @@ float Gamepad::Axis(int axis) const
          joy_msg_.axes[static_cast<size_t>(axis)] : 0.0f;
 }
 
+float Gamepad::Trigger(int axis, bool seen) const
+{
+  return seen ? Axis(axis) : 1.0f;
+}
+
 void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
 {
   rabbits_interface::InitReference(cmd, body_height_default_);
@@ -110,8 +118,9 @@ void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
   if (Axis(layout_.dpad_x) != 0.0f) {
     cmd.chassis_vel.y = vel * Axis(layout_.dpad_x);
   }
-  // 旋回（トリガーは離して +1、全押しで -1）
-  cmd.chassis_vel.z = rot * 0.5 * (1.0 - Axis(layout_.r2)) - rot * 0.5 * (1.0 - Axis(layout_.l2));
+  // 旋回（トリガーは離して +1、全押しで -1）。L2 = 左旋回 = 正、R2 = 右旋回 = 負（REP-103）
+  cmd.chassis_vel.z = rot * 0.5 * (1.0 - Trigger(layout_.l2, l2_seen_)) -
+    rot * 0.5 * (1.0 - Trigger(layout_.r2, r2_seen_));
 
   // --- 車体姿勢（□ でしゃがみ、背面ボタンでリーン）
   if (Pressed(layout_.square)) {
@@ -123,10 +132,10 @@ void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
     cmd.body_roll = static_cast<float>(lean_roll_);
   }
 
-  // --- 視点（右スティック分を積分）
+  // --- 視点（右スティック分を積分）。上 = 見上げる = pitch 負（REP-103）
   view_.AddDelta(
     static_cast<float>(Axis(layout_.right_x) * YAW_RAD_PER_UNIT),
-    static_cast<float>(Axis(layout_.right_y) * PITCH_RAD_PER_UNIT));
+    static_cast<float>(-Axis(layout_.right_y) * PITCH_RAD_PER_UNIT));
   const rabcl::Attitude view = view_.Get();
   rabbits_interface::SetJointPosition(cmd, YAW_JOINT, view.yaw);
   rabbits_interface::SetJointPosition(cmd, PITCH_JOINT, view.pitch);

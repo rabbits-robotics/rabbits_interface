@@ -131,12 +131,42 @@ TEST_F(GamepadTest, LeftStickSetsChassis)
   EXPECT_DOUBLE_EQ(-0.5, cmd.chassis_vel.y);
 }
 
-TEST_F(GamepadTest, TriggersSetRotation)
+TEST_F(GamepadTest, R2TurnsRight)
 {
   auto joy = MakeJoy();
   joy.axes[2] = 1.0f;   // L2 離し
-  joy.axes[5] = -1.0f;  // R2 全押し
+  joy.axes[5] = -1.0f;  // R2 全押し → 右旋回 = REP-103 で負
+  EXPECT_DOUBLE_EQ(-2.0, Update(joy).chassis_vel.z);
+}
+
+TEST_F(GamepadTest, L2TurnsLeft)
+{
+  auto joy = MakeJoy();
+  joy.axes[2] = -1.0f;  // L2 全押し → 左旋回 = 正
+  joy.axes[5] = 1.0f;   // R2 離し
   EXPECT_DOUBLE_EQ(2.0, Update(joy).chassis_vel.z);
+}
+
+// Linux の joystick はトリガー軸を一度動かすまで 0（半押し相当）と報告する。
+// まだ一度も 0 以外を見ていないトリガーは「離している」とみなす
+TEST_F(GamepadTest, UntouchedTriggerCountsAsReleased)
+{
+  auto joy = MakeJoy();   // L2 = R2 = 0（未報告）
+  EXPECT_DOUBLE_EQ(0.0, Update(joy).chassis_vel.z);
+  joy.axes[5] = -1.0f;    // R2 だけ全押し。L2 は未報告のまま
+  EXPECT_DOUBLE_EQ(-2.0, Update(joy).chassis_vel.z);
+  joy.axes[5] = 1.0f;     // R2 を離す → 旋回 0 に戻る（L2 の 0 を半押しと読まない）
+  EXPECT_DOUBLE_EQ(0.0, Update(joy).chassis_vel.z);
+}
+
+TEST_F(GamepadTest, TouchedTriggerAtZeroIsHalfPressed)
+{
+  auto joy = MakeJoy();
+  joy.axes[2] = 1.0f;   // L2 離し（報告済み）
+  joy.axes[5] = -1.0f;  // R2 を一度全押し
+  Update(joy);
+  joy.axes[5] = 0.0f;   // 報告済みの R2 が 0 → 本当の半押し
+  EXPECT_DOUBLE_EQ(-1.0, Update(joy).chassis_vel.z);
 }
 
 TEST_F(GamepadTest, CrossSetsInfiniteRotation)
@@ -205,10 +235,10 @@ TEST_F(GamepadTest, LayoutParametersRemapAxes)
   auto joy = MakeJoy();
   joy.axes[2] = 10.0f;  // 右スティック X → yaw 1.0
   joy.axes[3] = 1.0f;   // L2 離し
-  joy.axes[4] = -1.0f;  // R2 全押し → 旋回 +2.0
+  joy.axes[4] = -1.0f;  // R2 全押し → 右旋回 −2.0
   const auto cmd = Update(joy);
   EXPECT_DOUBLE_EQ(1.0, GetJointPosition(cmd, "yaw_joint"));
-  EXPECT_DOUBLE_EQ(2.0, cmd.chassis_vel.z);
+  EXPECT_DOUBLE_EQ(-2.0, cmd.chassis_vel.z);
 }
 
 TEST_F(GamepadTest, LayoutParametersRemapButtons)
@@ -253,18 +283,26 @@ TEST_F(GamepadTest, YawWrapsToPlusMinusPi)
   EXPECT_NEAR(yaw, -5.0 + 2.0 * M_PI, 1e-5);
 }
 
-TEST_F(GamepadTest, PitchClampedLow)
+// 右スティック上 = 見上げる。pitch は REP-103（前が下がると正）なので負に積む
+TEST_F(GamepadTest, RightStickUpLooksUp)
 {
   auto joy = MakeJoy();
-  joy.axes[4] = -1000.0f;  // large negative → clamp to -M_PI/12
-  EXPECT_NEAR(-M_PI / 12, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
+  joy.axes[4] = 1.0f;  // 上 → pitch = 0 - 1/20
+  EXPECT_NEAR(-1.0 / 20.0, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
 }
 
-TEST_F(GamepadTest, PitchClampedHigh)
+TEST_F(GamepadTest, PitchClampedLookingUp)
 {
   auto joy = MakeJoy();
-  joy.axes[4] = 1000.0f;  // large positive → clamp to M_PI/6
-  EXPECT_NEAR(M_PI / 6, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
+  joy.axes[4] = 1000.0f;  // 上に振り切り → 見上げ 30° で止まる
+  EXPECT_NEAR(-M_PI / 6, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
+}
+
+TEST_F(GamepadTest, PitchClampedLookingDown)
+{
+  auto joy = MakeJoy();
+  joy.axes[4] = -1000.0f;  // 下に振り切り → 見下ろし 15° で止まる
+  EXPECT_NEAR(M_PI / 12, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
 }
 
 TEST_F(GamepadTest, RebootResetsView)
