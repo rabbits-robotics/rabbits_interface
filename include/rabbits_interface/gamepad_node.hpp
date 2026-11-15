@@ -13,7 +13,7 @@
 
 // ゲームパッド（sensor_msgs/Joy）を ReferenceCommand に変換して reference_command に出す。デバッグ用。
 // 割り当て: 十字キー / 左スティック並進、L2 / R2 旋回（L2 左 = 正、R2 右 = 負。REP-103）、右スティック視点
-//   （上 = 見上げる = pitch 負。見上げ 30° / 見下ろし 15° で止める）、R1 射出、L1 装填、○ 逆転、
+//   （上 = 見上げる = pitch 負。見上げ 15° / 見下ろし 30° で止める）、R1 射出、L1 装填、○ 逆転、
 //   × 無限回転、△ 歩き、□ しゃがみ、リーン左 / 右は lean_left_button / lean_right_button（-1 = 無し）。
 // 軸とボタンの番号（joy の axes / buttons の添字）は機種とドライバで変わるので axis_* / button_* パラメータで
 // 受ける。組み合わせは config/gamepad/<機種>.yaml に置く。既定は Linux の DS4 専用ドライバの並び

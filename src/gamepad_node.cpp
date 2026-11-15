@@ -39,8 +39,8 @@ Gamepad::Gamepad(const rclcpp::NodeOptions & options)
   layout_.l1 = DeclareIndex("button_l1", DEFAULT_LAYOUT.l1);
   layout_.r1 = DeclareIndex("button_r1", DEFAULT_LAYOUT.r1);
 
-  // pitch は REP-103（前が下がると正）。見上げ 30°、見下ろし 15° まで
-  view_.SetPitchLimits(-static_cast<float>(M_PI) / 6.0f, static_cast<float>(M_PI) / 12.0f);
+  // pitch は REP-103（前が下がると正）。見上げ 15°、見下ろし 30° まで（メカストと URDF の pitch_joint に合わせる）
+  view_.SetPitchLimits(-static_cast<float>(M_PI) / 12.0f, static_cast<float>(M_PI) / 6.0f);
 
   cmd_pub_ = this->create_publisher<rabbits_msgs::msg::ReferenceCommand>("reference_command", 10);
   joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(

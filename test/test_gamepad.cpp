@@ -294,15 +294,15 @@ TEST_F(GamepadTest, RightStickUpLooksUp)
 TEST_F(GamepadTest, PitchClampedLookingUp)
 {
   auto joy = MakeJoy();
-  joy.axes[4] = 1000.0f;  // 上に振り切り → 見上げ 30° で止まる
-  EXPECT_NEAR(-M_PI / 6, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
+  joy.axes[4] = 1000.0f;  // 上に振り切り → 見上げ 15° で止まる
+  EXPECT_NEAR(-M_PI / 12, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
 }
 
 TEST_F(GamepadTest, PitchClampedLookingDown)
 {
   auto joy = MakeJoy();
-  joy.axes[4] = -1000.0f;  // 下に振り切り → 見下ろし 15° で止まる
-  EXPECT_NEAR(M_PI / 12, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
+  joy.axes[4] = -1000.0f;  // 下に振り切り → 見下ろし 30° で止まる
+  EXPECT_NEAR(M_PI / 6, GetJointPosition(Update(joy), "pitch_joint"), 1e-6);
 }
 
 TEST_F(GamepadTest, RebootResetsView)
