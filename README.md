@@ -39,6 +39,7 @@
 |---|---|
 | `dualshock4` | DualShock 4 を専用ドライバ（hid-sony / hid-playstation）で読む環境。`gamepad_node` の既定値と同じ |
 | `onefun_ps4` | Onefun の PS4 互換機（背面ボタン付き）を WSL2（汎用 HID）で読んだ並び。背面ボタンは本体のマクロで L3 / R3 に登録 |
+| `onefun_ps4_native` | 同じ Onefun の互換機を Linux の専用ドライバ（hid-playstation）で読む環境（Raspberry Pi 5 + Ubuntu 24.04、Bluetooth。2026-11-16 記録）。並びは `dualshock4` と同じで、背面ボタンが 11 / 12（L3 / R3） |
 
 新しい機種や環境を足すとき: `ros2 run joy_linux joy_linux_node` と `ros2 topic echo /joy` を動かし、ボタンを 1 つずつ押して変わる添字を記録 → YAML を 1 つ足す → この表に 1 行。
 
