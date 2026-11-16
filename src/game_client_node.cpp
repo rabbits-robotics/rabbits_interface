@@ -35,13 +35,13 @@ void GameClient::GameDataInputCB(const attracts_msgs::msg::GameDataInput::Shared
   // 砲塔（マウス）はフレーム受信ごとに1回だけ積分する。
   // mouse_delta は相対変位イベントなので、timer で毎ティック積分すると多重に積算される。
   // yaw
-  positions_.at(4) += static_cast<double>(msg->mouse_delta_x) / 400.0;
+  positions_.at(4) -= static_cast<double>(msg->mouse_delta_x) / 400.0;
   positions_.at(4) = std::fmod(positions_.at(4), 2.0 * M_PI);
   if (positions_.at(4) < 0) {
     positions_.at(4) += 2.0 * M_PI;
   }
   // pitch
-  positions_.at(5) += static_cast<double>(msg->mouse_delta_y) / 400.0;
+  positions_.at(5) -= static_cast<double>(msg->mouse_delta_y) / 400.0;
   if (positions_.at(5) < -M_PI / 12) {
     positions_.at(5) = -M_PI / 12;
   }
@@ -100,7 +100,7 @@ void GameClient::UpdateCmdVel(attracts_msgs::msg::AttractsCommand & cmd)
   cmd.pitch_pos = positions_.at(5);
 
   // --- 動作モード
-  if (game_data_input_msg_.mouse_right_button) {
+  if (game_data_input_msg_.key_alt || game_data_input_msg_.key_space) {
     cmd.fire_mode = 1;
     if (game_data_input_msg_.mouse_left_button && CanLoad()) {
       cmd.load_mode = 1;
@@ -112,6 +112,10 @@ void GameClient::UpdateCmdVel(attracts_msgs::msg::AttractsCommand & cmd)
   cmd.speed_mode = 0;
   if (game_data_input_msg_.key_shift) {
     cmd.chassis_mode = 1;
+  }
+  if (game_data_input_msg_.key_v) {
+    cmd.chassis_vel.x *= 2.0;
+    cmd.chassis_vel.y *= 2.0;
   }
 
   cmd.header.stamp = get_clock()->now();

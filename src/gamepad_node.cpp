@@ -41,6 +41,8 @@ void Gamepad::UpdateCmdVel(attracts_msgs::msg::AttractsCommand & cmd)
 {
   // --- 足回り
   // 並進（ジョイスティック基本、十字キーで上書き）
+  //cmd.chassis_vel.x = 0.0;
+  //cmd.chassis_vel.y = 0.0;
   cmd.chassis_vel.x = max_omni_vel_ * joy_msg_.axes.at(1);
   cmd.chassis_vel.y = max_omni_vel_ * joy_msg_.axes.at(0);
   if (joy_msg_.axes.at(7) != 0.0) {

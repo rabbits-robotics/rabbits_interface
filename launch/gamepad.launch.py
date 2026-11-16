@@ -12,10 +12,20 @@ def generate_launch_description():
     ld.add_action(DeclareLaunchArgument('max_yaw_rot_vel', default_value='2.0'))  # rad/s
     ld.add_action(DeclareLaunchArgument('max_pitch_rot_vel', default_value='2.0'))  # rad/s
 
+    # joy_node = Node(
+    #     package='joy_linux',
+    #     executable='joy_linux_node',
+    #     name='joy_linux_node',
+    #     output='screen',
+    #     parameters=[{
+    #         'autorepeat_rate': 100.0,  # Hz（デフォルト: 20.0）
+    #     }],
+    # )
+
     joy_node = Node(
-        package='joy_linux',
-        executable='joy_linux_node',
-        name='joy_linux_node',
+        package='joy',
+        executable='joy_node',
+        name='joy_node',
         output='screen',
         parameters=[{
             'autorepeat_rate': 100.0,  # Hz（デフォルト: 20.0）
