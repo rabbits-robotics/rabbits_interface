@@ -157,35 +157,44 @@ TEST_F(GameClientTest, StabilizeAlwaysOn)
   EXPECT_EQ(1, GetMode(Update(MakeInput()), "stabilize"));
 }
 
-TEST_F(GameClientTest, MouseDeltaXSetsYaw)
+// マウスの向き（2026-11-29 に実機のゲームモジュールで実測）: 右に動かすと mouse_delta_x 正、
+// 下に動かすと mouse_delta_y 負。首は yaw 左が正、pitch 見下ろしが正（REP-103）なので両軸とも符号を反転する。
+TEST_F(GameClientTest, MouseRightTurnsRight)
 {
   auto input = MakeInput();
-  input.mouse_delta_x = 400;  // yaw = 0 + 400/400 = 1.0
-  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(Update(input), "yaw_joint"));
+  input.mouse_delta_x = 400;  // 右へ 400 カウント → yaw = -1.0（右旋回）
+  EXPECT_DOUBLE_EQ(-1.0, GetJointPosition(Update(input), "yaw_joint"));
+}
+
+TEST_F(GameClientTest, MouseDownLooksDown)
+{
+  auto input = MakeInput();
+  input.mouse_delta_y = -40;  // 下へ 40 カウント → pitch = +0.1（見下ろす）
+  EXPECT_NEAR(0.1, GetJointPosition(Update(input), "pitch_joint"), 1e-6);
 }
 
 TEST_F(GameClientTest, YawWrapsToPlusMinusPi)
 {
   auto input = MakeInput();
-  input.mouse_delta_x = -1000;  // 1 回目 -2.5、2 回目 -5.0 → +1.28 に wrap
+  input.mouse_delta_x = -1000;  // 左へ。1 回目 +2.5、2 回目 +5.0 → -1.28 に wrap
   const double yaw = GetJointPosition(Update(input), "yaw_joint");
   EXPECT_LE(std::fabs(yaw), M_PI);
   const double yaw2 = GetJointPosition(Update(input), "yaw_joint");
   EXPECT_LE(std::fabs(yaw2), M_PI);
-  EXPECT_NEAR(yaw2, -5.0 + 2.0 * M_PI, 1e-5);
+  EXPECT_NEAR(yaw2, 5.0 - 2.0 * M_PI, 1e-5);
 }
 
 TEST_F(GameClientTest, PitchClampedLow)
 {
   auto input = MakeInput();
-  input.mouse_delta_y = -1000;  // pitch = -2.5 → clamped to -M_PI/12
+  input.mouse_delta_y = 1000;  // 上へ。pitch = -2.5 → clamped to -M_PI/12（見上げ 15°）
   EXPECT_NEAR(-M_PI / 12, GetJointPosition(Update(input), "pitch_joint"), 1e-6);
 }
 
 TEST_F(GameClientTest, PitchClampedHigh)
 {
   auto input = MakeInput();
-  input.mouse_delta_y = 1000;  // pitch = 2.5 → clamped to M_PI/6
+  input.mouse_delta_y = -1000;  // 下へ。pitch = 2.5 → clamped to M_PI/6（見下ろし 30°）
   EXPECT_NEAR(M_PI / 6, GetJointPosition(Update(input), "pitch_joint"), 1e-6);
 }
 
@@ -194,7 +203,7 @@ TEST_F(GameClientTest, RebootResetsView)
   auto input = MakeInput();
   input.mouse_delta_x = 400;
   input.mouse_delta_y = 40;
-  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(Update(input), "yaw_joint"));
+  EXPECT_DOUBLE_EQ(-1.0, GetJointPosition(Update(input), "yaw_joint"));
   node_->FirmwareRebootCB(std::make_shared<std_msgs::msg::Empty>());
   ReferenceCommand cmd;
   node_->UpdateCmdVel(cmd);
@@ -294,15 +303,15 @@ TEST_F(GameClientTest, NoJointStatesPublished)
 TEST_F(GameClientTest, TimerDoesNotReintegrateMouse)
 {
   auto input = MakeInput();
-  input.mouse_delta_x = 400;  // 1フレームで yaw = 1.0
-  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(Update(input), "yaw_joint"));
+  input.mouse_delta_x = 400;  // 1フレームで yaw = -1.0
+  EXPECT_DOUBLE_EQ(-1.0, GetJointPosition(Update(input), "yaw_joint"));
 
   // 同じ入力のまま timer が複数回回っても再積分されない
   ReferenceCommand cmd2;
   node_->UpdateCmdVel(cmd2);
   ReferenceCommand cmd3;
   node_->UpdateCmdVel(cmd3);
-  EXPECT_DOUBLE_EQ(1.0, GetJointPosition(cmd3, "yaw_joint"));
+  EXPECT_DOUBLE_EQ(-1.0, GetJointPosition(cmd3, "yaw_joint"));
 }
 
 // フレームを受信するたびに累積する
@@ -312,9 +321,9 @@ TEST_F(GameClientTest, RepeatedFramesAccumulateYaw)
   input.mouse_delta_x = 400;
   auto msg = std::make_shared<rabbits_msgs::msg::GameDataInput>(input);
   node_->GameDataInputCB(msg);
-  node_->GameDataInputCB(msg);  // 2フレーム受信 → yaw = 2.0
+  node_->GameDataInputCB(msg);  // 2フレーム受信 → yaw = -2.0
 
   ReferenceCommand cmd;
   node_->UpdateCmdVel(cmd);
-  EXPECT_DOUBLE_EQ(2.0, GetJointPosition(cmd, "yaw_joint"));
+  EXPECT_DOUBLE_EQ(-2.0, GetJointPosition(cmd, "yaw_joint"));
 }

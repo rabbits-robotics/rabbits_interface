@@ -47,9 +47,11 @@ void GameClient::GameDataInputCB(const rabbits_msgs::msg::GameDataInput::SharedP
 
   // 視点（マウス）はフレーム受信ごとに1回だけ積分する。
   // mouse_delta は相対変位イベントなので、timer で毎ティック積分すると多重に積算される。
+  // 向き: ゲームモジュールは右に動かすと x 正、下に動かすと y 負で送ってくる（2026-11-29 実測）。
+  // 首は yaw 左が正、pitch 見下ろしが正（REP-103）なので、右 = 右旋回、下 = 見下ろしになるよう両軸を反転する。
   view_.AddDelta(
-    static_cast<float>(msg->mouse_delta_x / MOUSE_COUNTS_PER_RAD),
-    static_cast<float>(msg->mouse_delta_y / MOUSE_COUNTS_PER_RAD));
+    static_cast<float>(-msg->mouse_delta_x / MOUSE_COUNTS_PER_RAD),
+    static_cast<float>(-msg->mouse_delta_y / MOUSE_COUNTS_PER_RAD));
 }
 
 void GameClient::GameDataRobotCB(const rabbits_msgs::msg::GameDataRobot::SharedPtr msg)
