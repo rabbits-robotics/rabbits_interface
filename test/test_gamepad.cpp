@@ -211,15 +211,77 @@ TEST_F(GamepadTest, LeanDisabledWhenButtonsUnassigned)
   EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);
 }
 
-TEST_F(GamepadTest, LeanButtonsFromParameters)
+// リーンはトグル（設計 2026-11-30-lean-toggle-design.md）。game_client と同じ挙動
+TEST_F(GamepadTest, LeanButtonsToggle)
 {
   MakeNode(8, 9);
   auto joy = MakeJoy();
   joy.buttons[8] = 1;
   EXPECT_FLOAT_EQ(-0.15f, Update(joy).body_roll);
+  EXPECT_FLOAT_EQ(-0.15f, Update(joy).body_roll);  // 押し続けても変わらない
   joy.buttons[8] = 0;
+  EXPECT_FLOAT_EQ(-0.15f, Update(joy).body_roll);  // 離しても保持
   joy.buttons[9] = 1;
-  EXPECT_FLOAT_EQ(0.15f, Update(joy).body_roll);
+  EXPECT_FLOAT_EQ(0.15f, Update(joy).body_roll);  // 反対側で切り替え
+  joy.buttons[9] = 0;
+  Update(joy);
+  joy.buttons[9] = 1;
+  EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);  // 同じ側でもう一度 → 切
+}
+
+TEST_F(GamepadTest, LeanButtonsSameFrameIgnored)
+{
+  MakeNode(8, 9);
+  auto joy = MakeJoy();
+  joy.buttons[8] = 1;
+  joy.buttons[9] = 1;
+  EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);
+}
+
+TEST_F(GamepadTest, SquareClearsLean)
+{
+  MakeNode(8, 9);
+  auto joy = MakeJoy();
+  joy.buttons[8] = 1;
+  Update(joy);
+  joy.buttons[8] = 0;
+  ASSERT_FLOAT_EQ(-0.15f, Update(joy).body_roll);
+  joy.buttons[3] = 1;  // □
+  auto cmd = Update(joy);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_roll);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_height);
+  joy.buttons[3] = 0;
+  cmd = Update(joy);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_roll);
+  EXPECT_FLOAT_EQ(0.5f, cmd.body_height);
+}
+
+TEST_F(GamepadTest, LeanWhileSquareDoesNotLean)
+{
+  MakeNode(8, 9);
+  auto joy = MakeJoy();
+  joy.buttons[3] = 1;
+  Update(joy);
+  joy.buttons[8] = 1;
+  EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);
+}
+
+TEST_F(GamepadTest, RebootClearsLean)
+{
+  MakeNode(8, 9);
+  auto joy = MakeJoy();
+  joy.buttons[8] = 1;
+  Update(joy);
+  joy.buttons[8] = 0;
+  ASSERT_FLOAT_EQ(-0.15f, Update(joy).body_roll);
+  node_->FirmwareRebootCB(std::make_shared<std_msgs::msg::Empty>());
+  EXPECT_FLOAT_EQ(0.0f, Update(joy).body_roll);
+}
+
+TEST_F(GamepadTest, DefaultHeightParameterIs075)
+{
+  auto node = std::make_shared<Gamepad>(rclcpp::NodeOptions());
+  EXPECT_DOUBLE_EQ(0.75, node->get_parameter("body_height_default").as_double());
 }
 
 TEST_F(GamepadTest, LeanButtonOutOfRangeIsIgnored)

@@ -13,7 +13,8 @@ def generate_launch_description():
     ld.add_action(DeclareLaunchArgument('max_pitch_rot_vel', default_value='2.0'))  # rad/s
     ld.add_action(DeclareLaunchArgument('fire_heat', default_value='10.0'))  # 1射の熱量増加量
     ld.add_action(DeclareLaunchArgument('walk_scale', default_value='0.4'))  # 歩き（Ctrl / △）の速度倍率
-    ld.add_action(DeclareLaunchArgument('body_height_default', default_value='0.5'))  # 通常時の車高（0〜1）
+    # 通常時の車高（0〜1）。しゃがみ 0 との差がしゃがみ幅。リーンは片側を下げるので上側の余裕は要らない
+    ld.add_action(DeclareLaunchArgument('body_height_default', default_value='0.75'))
     ld.add_action(DeclareLaunchArgument('lean_roll', default_value='0.15'))  # リーンのロール [rad]
 
     game_client_node = Node(

@@ -21,7 +21,7 @@ GameClient::GameClient(const rclcpp::NodeOptions & options)
   max_pitch_rot_vel_ = this->declare_parameter("max_pitch_rot_vel", 0.0);
   fire_heat_ = this->declare_parameter("fire_heat", 10.0);
   walk_scale_ = this->declare_parameter("walk_scale", 0.4);
-  body_height_default_ = this->declare_parameter("body_height_default", 0.5);
+  body_height_default_ = this->declare_parameter("body_height_default", 0.75);
   lean_roll_ = this->declare_parameter("lean_roll", 0.15);
 
   view_.SetPitchLimits(-static_cast<float>(M_PI) / 12.0f, static_cast<float>(M_PI) / 6.0f);
@@ -44,6 +44,8 @@ GameClient::GameClient(const rclcpp::NodeOptions & options)
 void GameClient::GameDataInputCB(const rabbits_msgs::msg::GameDataInput::SharedPtr msg)
 {
   game_data_input_msg_ = *msg;
+  last_input_time_ = this->now();
+  lean_.Update(msg->key_q, msg->key_e, msg->key_shift);
 
   // 視点（マウス）はフレーム受信ごとに1回だけ積分する。
   // mouse_delta は相対変位イベントなので、timer で毎ティック積分すると多重に積算される。
@@ -61,8 +63,9 @@ void GameClient::GameDataRobotCB(const rabbits_msgs::msg::GameDataRobot::SharedP
 
 void GameClient::FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr)
 {
-  RCLCPP_INFO(this->get_logger(), "firmware rebooted: resetting view target");
+  RCLCPP_INFO(this->get_logger(), "firmware rebooted: resetting view target and lean");
   view_.Reset({0.0f, 0.0f, 0.0f});
+  lean_.Reset();
 }
 
 bool GameClient::CanLoad() const
@@ -77,6 +80,10 @@ bool GameClient::CanLoad() const
 
 void GameClient::TimerCB()
 {
+  if (lean_.side() != 0 && (this->now() - last_input_time_).seconds() > INPUT_TIMEOUT_S) {
+    RCLCPP_INFO(this->get_logger(), "game input lost: clearing lean");
+    lean_.Reset();
+  }
   rabbits_msgs::msg::ReferenceCommand cmd;
   UpdateCmdVel(cmd);
 }
@@ -108,15 +115,11 @@ void GameClient::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
     cmd.chassis_vel.z = -rot;
   }
 
-  // --- 車体姿勢（Shift でしゃがみ、Q/E でリーン）
+  // --- 車体姿勢（Shift でしゃがみ、Q/E でリーンのトグル。状態は受信ごとに lean_ で更新済み）
   if (in.key_shift) {
     cmd.body_height = 0.0f;
   }
-  if (in.key_q) {
-    cmd.body_roll = static_cast<float>(-lean_roll_);
-  } else if (in.key_e) {
-    cmd.body_roll = static_cast<float>(lean_roll_);
-  }
+  cmd.body_roll = static_cast<float>(lean_.side() * lean_roll_);
 
   // --- 視点（積分は GameDataInputCB 側で実施済み。ここでは保持値を読むだけ）
   const rabcl::Attitude view = view_.Get();

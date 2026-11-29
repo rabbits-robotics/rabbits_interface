@@ -20,7 +20,7 @@ Gamepad::Gamepad(const rclcpp::NodeOptions & options)
   max_yaw_rot_vel_ = this->declare_parameter("max_yaw_rot_vel", 0.0);
   max_pitch_rot_vel_ = this->declare_parameter("max_pitch_rot_vel", 0.0);
   walk_scale_ = this->declare_parameter("walk_scale", 0.4);
-  body_height_default_ = this->declare_parameter("body_height_default", 0.5);
+  body_height_default_ = this->declare_parameter("body_height_default", 0.75);
   lean_roll_ = this->declare_parameter("lean_roll", 0.15);
   lean_left_button_ = DeclareIndex("lean_left_button", -1);
   lean_right_button_ = DeclareIndex("lean_right_button", -1);
@@ -59,12 +59,14 @@ void Gamepad::JoyCB(const sensor_msgs::msg::Joy::SharedPtr msg)
   last_joy_time_ = this->now();
   l2_seen_ = l2_seen_ || Axis(layout_.l2) != 0.0f;
   r2_seen_ = r2_seen_ || Axis(layout_.r2) != 0.0f;
+  lean_.Update(Pressed(lean_left_button_), Pressed(lean_right_button_), Pressed(layout_.square));
 }
 
 void Gamepad::FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr)
 {
-  RCLCPP_INFO(this->get_logger(), "firmware rebooted: resetting view target");
+  RCLCPP_INFO(this->get_logger(), "firmware rebooted: resetting view target and lean");
   view_.Reset({0.0f, 0.0f, 0.0f});
+  lean_.Reset();
 }
 
 int Gamepad::DeclareIndex(const char * name, int default_value)
@@ -122,15 +124,11 @@ void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
   cmd.chassis_vel.z = rot * 0.5 * (1.0 - Trigger(layout_.l2, l2_seen_)) -
     rot * 0.5 * (1.0 - Trigger(layout_.r2, r2_seen_));
 
-  // --- 車体姿勢（□ でしゃがみ、背面ボタンでリーン）
+  // --- 車体姿勢（□ でしゃがみ、背面ボタンでリーンのトグル。状態は JoyCB で lean_ に更新済み）
   if (Pressed(layout_.square)) {
     cmd.body_height = 0.0f;
   }
-  if (Pressed(lean_left_button_)) {
-    cmd.body_roll = static_cast<float>(-lean_roll_);
-  } else if (Pressed(lean_right_button_)) {
-    cmd.body_roll = static_cast<float>(lean_roll_);
-  }
+  cmd.body_roll = static_cast<float>(lean_.side() * lean_roll_);
 
   // --- 視点（右スティック分を積分）。上 = 見上げる = pitch 負（REP-103）
   view_.AddDelta(

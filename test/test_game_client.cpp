@@ -142,14 +142,125 @@ TEST_F(GameClientTest, SpaceSetsInfiniteRotation)
   EXPECT_EQ(1, GetMode(Update(input), "chassis"));
 }
 
-TEST_F(GameClientTest, QELean)
+// リーンはトグル（設計 2026-11-30-lean-toggle-design.md）: 押した瞬間で入 / 切、反対側で切り替え、
+// しゃがみで解除、ファーム再起動と入力の途絶で解除
+TEST_F(GameClientTest, QPressTogglesLeanLeftOn)
 {
   auto input = MakeInput();
   input.key_q = true;
   EXPECT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, HoldingQKeepsLean)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  EXPECT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+  EXPECT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, ReleasingQKeepsLean)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
   input.key_q = false;
+  EXPECT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, QAgainTurnsLeanOff)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  input.key_q = false;
+  Update(input);
+  input.key_q = true;
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, EWhileLeftSwitchesToRight)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  input.key_q = false;
+  Update(input);
   input.key_e = true;
   EXPECT_FLOAT_EQ(0.15f, Update(input).body_roll);
+  input.key_e = false;
+  Update(input);
+  input.key_e = true;
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, QAndESameFrameIgnored)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  input.key_e = true;
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, ShiftClearsLean)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  input.key_q = false;
+  ASSERT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+  input.key_shift = true;
+  auto cmd = Update(input);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_roll);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_height);
+  input.key_shift = false;
+  cmd = Update(input);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_roll);  // しゃがみを離しても元のリーンには戻らない
+  EXPECT_FLOAT_EQ(0.5f, cmd.body_height);
+}
+
+TEST_F(GameClientTest, QWhileShiftDoesNotLean)
+{
+  auto input = MakeInput();
+  input.key_shift = true;
+  Update(input);
+  input.key_q = true;
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+  input.key_shift = false;
+  input.key_q = false;
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, RebootClearsLean)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  input.key_q = false;
+  ASSERT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+  node_->FirmwareRebootCB(std::make_shared<std_msgs::msg::Empty>());
+  EXPECT_FLOAT_EQ(0.0f, Update(input).body_roll);
+}
+
+TEST_F(GameClientTest, InputTimeoutClearsLean)
+{
+  auto input = MakeInput();
+  input.key_q = true;
+  Update(input);
+  input.key_q = false;
+  ASSERT_FLOAT_EQ(-0.15f, Update(input).body_roll);
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));  // 入力が 0.5 s 途絶
+  node_->TimerCB();
+  ReferenceCommand cmd;
+  node_->UpdateCmdVel(cmd);
+  EXPECT_FLOAT_EQ(0.0f, cmd.body_roll);
+}
+
+TEST_F(GameClientTest, DefaultHeightParameterIs075)
+{
+  auto node = std::make_shared<GameClient>(rclcpp::NodeOptions());
+  EXPECT_DOUBLE_EQ(0.75, node->get_parameter("body_height_default").as_double());
 }
 
 TEST_F(GameClientTest, StabilizeAlwaysOn)

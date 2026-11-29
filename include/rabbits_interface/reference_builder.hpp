@@ -77,6 +77,37 @@ inline uint8_t GetMode(const rabbits_msgs::msg::ReferenceCommand & cmd, const st
   return i >= 0 ? cmd.mode_value[i] : 0;
 }
 
+// リーンのトグル（設計 gamma_turret_fw/docs/superpowers/specs/2026-11-30-lean-toggle-design.md）。
+// 左 / 右を押した瞬間（前回 離 → 今回 押）で入 / 切、反対側を押すと切り替え、両方同時の瞬間は無視。
+// しゃがみ中は解除（離しても元には戻らない）。gamepad / game_client が共通で使う
+class LeanToggle
+{
+public:
+  // left / right / squat は今回の押下状態。戻り値は -1 左 / 0 無し / +1 右
+  int Update(bool left, bool right, bool squat)
+  {
+    const bool left_edge = left && !prev_left_;
+    const bool right_edge = right && !prev_right_;
+    prev_left_ = left;
+    prev_right_ = right;
+    if (squat) {
+      side_ = 0;
+    } else if (left_edge && !right_edge) {
+      side_ = (side_ == -1) ? 0 : -1;
+    } else if (right_edge && !left_edge) {
+      side_ = (side_ == 1) ? 0 : 1;
+    }
+    return side_;
+  }
+  void Reset() {side_ = 0;}
+  int side() const {return side_;}
+
+private:
+  int side_ = 0;
+  bool prev_left_ = false;
+  bool prev_right_ = false;
+};
+
 }  // namespace rabbits_interface
 
 #endif  // RABBITS_INTERFACE__REFERENCE_BUILDER_HPP_

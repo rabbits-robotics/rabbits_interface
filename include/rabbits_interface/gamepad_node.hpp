@@ -11,10 +11,13 @@
 
 #include <rabcl/controller/view_target.hpp>
 
+#include "rabbits_interface/reference_builder.hpp"
+
 // ゲームパッド（sensor_msgs/Joy）を ReferenceCommand に変換して reference_command に出す。デバッグ用。
 // 割り当て: 十字キー / 左スティック並進、L2 / R2 旋回（L2 左 = 正、R2 右 = 負。REP-103）、右スティック視点
 //   （上 = 見上げる = pitch 負。見上げ 15° / 見下ろし 30° で止める）、R1 射出、L1 装填、○ 逆転、
-//   × 無限回転、△ 歩き、□ しゃがみ、リーン左 / 右は lean_left_button / lean_right_button（-1 = 無し）。
+//   × 無限回転、△ 歩き、□ しゃがみ（リーンは解除）、リーン左 / 右は lean_left_button / lean_right_button
+//   （-1 = 無し。トグル。ファーム再起動で解除）。
 // 軸とボタンの番号（joy の axes / buttons の添字）は機種とドライバで変わるので axis_* / button_* パラメータで
 // 受ける。組み合わせは config/gamepad/<機種>.yaml に置く。既定は Linux の DS4 専用ドライバの並び
 class Gamepad : public rclcpp::Node
@@ -23,7 +26,7 @@ public:
   explicit Gamepad(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
   void JoyCB(const sensor_msgs::msg::Joy::SharedPtr msg);
-  // ファームの再起動（bridge の firmware_reboot）: 視点の目標を 0 に戻す
+  // ファームの再起動（bridge の firmware_reboot）: 視点の目標を 0 に戻し、リーンを解除
   void FirmwareRebootCB(const std_msgs::msg::Empty::SharedPtr msg);
   void TimerCB();
   // joy_msg_ から指令を組み立てて cmd に入れ、配信する
@@ -71,6 +74,7 @@ private:
   bool r2_seen_ = false;
   rclcpp::Time last_joy_time_{0, 0, RCL_ROS_TIME};
   rabcl::ViewTarget view_;  // 視点の目標（右スティックで積分）
+  rabbits_interface::LeanToggle lean_;  // リーンのトグル。joy 受信ごとに更新
 };
 
 #endif  // RABBITS_INTERFACE__GAMEPAD_NODE_HPP_

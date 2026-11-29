@@ -12,7 +12,7 @@
 `ReferenceCommand` に入れるもの:
 
 - `chassis_vel`: 車体の並進（x, y [m/s]）と回転（z [rad/s]）。視点（カメラ）基準で、ファームが首 Yaw の角度で車体座標系へ回す
-- `body_height` / `body_roll` / `body_pitch`: 車高（0〜1）とリーン（カメラ座標系）
+- `body_height` / `body_roll` / `body_pitch`: 車高（0〜1）とリーン（カメラ座標系）。ファームは傾きを「片側を下げる」で作る（高い側は車高の位置のまま）ので、しゃがみとリーンで可動域の下側を共用する
 - 関節: `yaw_joint` / `pitch_joint` の視点の目標 [rad]（マウスやスティックの相対移動を rabcl の `ViewTarget` で積分。ファームが安定化時は地面基準の向きとして扱う）
 - モード: `load` / `fire` / `speed`（0 歩き / 1 走り）/ `chassis`（1 無限回転）/ `stabilize`（常に 1）
 
@@ -29,9 +29,9 @@
 | 装填 | 左クリック（右クリック中、熱量に余裕があるとき） | L1 | `button_l1` |
 | 逆転 | R | ○ | `button_circle` |
 | 無限回転（押している間） | Space | × | `button_cross` |
-| しゃがみ（押している間） | Shift | □ | `button_square` |
+| しゃがみ（押している間） | Shift | □ | `button_square`。押すとリーンは解除（離しても戻らない） |
 | 歩き（押している間） | Ctrl | △ | `button_triangle` |
-| リーン 左 / 右 | Q / E | 背面ボタン | `lean_left_button` / `lean_right_button`（-1 = 無し） |
+| リーン 左 / 右（トグル） | Q / E | 背面ボタン | `lean_left_button` / `lean_right_button`（-1 = 無し）。押した瞬間で入 / 切、反対側で切り替え、両方同時の瞬間は無視。しゃがみ・ファーム再起動・入力の途絶（game_client、0.5 s）で解除。`reference_builder.hpp` の `LeanToggle` |
 
 ゲームパッドの番号（joy の `axes` / `buttons` の添字）は機種と Linux のドライバで変わるので、組み合わせを `config/gamepad/<名前>.yaml` に置き、launch の `gamepad:=<名前>` で選ぶ（既定 `dualshock4`）。
 
@@ -45,7 +45,7 @@
 
 bridge の `firmware_reboot`（ファームの再起動検出）を受けたら、視点の目標を 0 に戻す（ファーム側の基準も起動時の向きになるため）。`joy` が 0.2 s 止まったら（USB 抜け）指令を出さず、ファームの途絶（0.5 s）で機体を止める。
 
-パラメータ（launch の引数）: `max_omni_vel` [m/s]、`max_omni_rot_vel` [rad/s]、`max_yaw_rot_vel`、`max_pitch_rot_vel`、`walk_scale`（歩きの速度倍率、既定 0.4）、`body_height_default`（既定 0.5）、`lean_roll`（既定 0.15 rad）、`fire_heat`（game_client のみ）、`lean_left_button` / `lean_right_button`（gamepad のみ）。
+パラメータ（launch の引数）: `max_omni_vel` [m/s]、`max_omni_rot_vel` [rad/s]、`max_yaw_rot_vel`、`max_pitch_rot_vel`、`walk_scale`（歩きの速度倍率、既定 0.4）、`body_height_default`（既定 0.75。しゃがみ 0 との差がしゃがみ幅 35 mm。リーンは片側を下げるので上側の余裕は要らない）、`lean_roll`（既定 0.15 rad。0.75 で使い切る値）、`fire_heat`（game_client のみ）、`lean_left_button` / `lean_right_button`（gamepad のみ）。
 
 ```bash
 ros2 launch rabbits_interface gamepad.launch.py
