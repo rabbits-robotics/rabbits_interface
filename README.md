@@ -2,62 +2,106 @@
 
 [![CI](https://github.com/rabbits-robotics/rabbits_interface/actions/workflows/ci.yml/badge.svg)](https://github.com/rabbits-robotics/rabbits_interface/actions/workflows/ci.yml)
 
-人の操作（ゲームパッド、ゲーム側の入力）を機体への指令 `rabbits_msgs/ReferenceCommand` に変換するノード。機体への送信は [rabbits_bridge](https://github.com/rabbits-robotics/rabbits_bridge) の `robot_bridge` が行う。
+人の操作（ゲームパッド、ゲーム側の入力）を、機体への指令 `rabbits_msgs/ReferenceCommand` に変換するノード。
 
-| ノード | 入力 | 出力 |
-|---|---|---|
-| `gamepad_node` | `joy`（`sensor_msgs/Joy`、joy_linux） | `reference_command` |
-| `game_client_node` | `/game_data_input`、`/game_data_robot` | `reference_command` |
+## 構成
 
-`ReferenceCommand` に入れるもの:
-
-- `chassis_vel`: 車体の並進（x, y [m/s]）と回転（z [rad/s]）。視点（カメラ）基準で、ファームが首 Yaw の角度で車体座標系へ回す
-- `body_height` / `body_roll` / `body_pitch`: 車高（0〜1）とリーン（カメラ座標系）。ファームは傾きを「片側を下げる」で作る（高い側は車高の位置のまま）ので、しゃがみとリーンで可動域の下側を共用する
-- 関節: `yaw_joint` / `pitch_joint` の視点の目標 [rad]（マウスやスティックの相対移動を rabcl の `ViewTarget` で積分。ファームが安定化時は地面基準の向きとして扱う）
-- モード: `load` / `fire` / `speed`（0 歩き / 1 走り）/ `chassis`（1 無限回転）/ `stabilize`（常に 1）
-
-関節名は URDF、モード名は bridge の YAML（`config/<機体>.yaml`）と同じにする。共通の組み立ては `include/rabbits_interface/reference_builder.hpp`。
-
-操作の割り当て（機体側の仕様は robot_ws/gamma の README「操作と制御の仕様」）:
-
-| 操作 | キーボード・マウス（`game_client_node`） | ゲームパッド（`gamepad_node`） | 番号のパラメータ |
-|---|---|---|---|
-| 並進 | W / A / S / D | 十字キー、左スティック | `axis_dpad_x / y`、`axis_left_x / y` |
-| 旋回 | Z / C | L2 / R2 | `axis_l2`、`axis_r2`。L2 = 左旋回 = 正、R2 = 右旋回 = 負（REP-103）。Linux の joystick はトリガーを一度動かすまで 0（半押し相当）を報告するので、まだ報告の無いトリガーは「離している」とみなす |
-| 視点 | マウス（右 = 右旋回 = yaw 負、下 = 見下ろす = pitch 正。モジュールは右で x 正・下で y 負を送ってくるので両軸を反転。2026-11-29 実測） | 右スティック | `axis_right_x / y`。上 = 見上げる = pitch 負（REP-103）。見上げ 15° / 見下ろし 30° で止める（メカスト、URDF の pitch_joint と同じ） |
-| 射出 | 右クリック | R1 | `button_r1` |
-| 装填 | 左クリック（右クリック中、熱量に余裕があるとき） | L1 | `button_l1` |
-| 逆転 | R | ○ | `button_circle` |
-| 無限回転（押している間） | Space | × | `button_cross` |
-| しゃがみ（押している間） | Shift | □ | `button_square`。押すとリーンは解除（離しても戻らない） |
-| 歩き（押している間） | Ctrl | △ | `button_triangle` |
-| リーン 左 / 右（トグル） | Q / E | 背面ボタン | `lean_left_button` / `lean_right_button`（-1 = 無し）。押した瞬間で入 / 切、反対側で切り替え、両方同時の瞬間は無視。しゃがみ・ファーム再起動・入力の途絶（game_client、0.5 s）で解除。`reference_builder.hpp` の `LeanToggle` |
-
-ゲームパッドの番号（joy の `axes` / `buttons` の添字）は機種と Linux のドライバで変わるので、組み合わせを `config/gamepad/<名前>.yaml` に置き、launch の `gamepad:=<名前>` で選ぶ（既定 `dualshock4`）。
-
-| YAML | 機種と環境 |
+| ノード | 役割 |
 |---|---|
-| `dualshock4` | DualShock 4 を専用ドライバ（hid-sony / hid-playstation）で読む環境。`gamepad_node` の既定値と同じ |
-| `onefun_ps4` | Onefun の PS4 互換機（背面ボタン付き）を WSL2（汎用 HID）で読んだ並び。背面ボタンは本体のマクロで L3 / R3 に登録 |
-| `onefun_ps4_native` | 同じ Onefun の互換機を Linux の専用ドライバ（hid-playstation）で読む環境（Raspberry Pi 5 + Ubuntu 24.04、Bluetooth。2026-11-16 記録）。並びは `dualshock4` と同じで、背面ボタンが 11 / 12（L3 / R3） |
+| `gamepad_node` | ゲームパッドの入力を指令に変換する |
+| `game_client_node` | ATTRACTS のゲーム側の入力（キーボードとマウス）を指令に変換する |
 
-新しい機種や環境を足すとき: `ros2 run joy_linux joy_linux_node` と `ros2 topic echo /joy` を動かし、ボタンを 1 つずつ押して変わる添字を記録 → YAML を 1 つ足す → この表に 1 行。
+ゲームパッドの軸とボタンの番号は、`config/gamepad/<名前>.yaml` に置く。
 
-bridge の `firmware_reboot`（ファームの再起動検出）を受けたら、視点の目標を 0 に戻す（ファーム側の基準も起動時の向きになるため）。`joy` が 0.2 s 止まったら（USB 抜け）指令を出さず、ファームの途絶（0.5 s）で機体を止める。
+## インターフェース
 
-パラメータ（launch の引数）: `max_omni_vel` [m/s]、`max_omni_rot_vel` [rad/s]、`max_yaw_rot_vel`、`max_pitch_rot_vel`、`walk_scale`（歩きの速度倍率、既定 0.4）、`body_height_default`（既定 0.75。しゃがみ 0 との差がしゃがみ幅 35 mm。リーンは片側を下げるので上側の余裕は要らない）、`lean_roll`（既定 0.15 rad。0.75 で使い切る値）、`fire_heat`（game_client のみ）、`lean_left_button` / `lean_right_button`（gamepad のみ）。
+### gamepad_node
+
+| 向き | トピック | 型 | 内容 |
+|---|---|---|---|
+| 入力 | `joy` | `sensor_msgs/Joy` | ゲームパッド |
+| 入力 | `firmware_reboot` | `std_msgs/Empty` | ファームウェアの再起動の通知 |
+| 出力 | `reference_command` | `rabbits_msgs/ReferenceCommand` | 機体への指令 |
+
+### game_client_node
+
+| 向き | トピック | 型 | 内容 |
+|---|---|---|---|
+| 入力 | `game_data_input` | `rabbits_msgs/GameDataInput` | キーとマウス |
+| 入力 | `game_data_robot` | `rabbits_msgs/GameDataRobot` | HP と熱量 |
+| 入力 | `firmware_reboot` | `std_msgs/Empty` | ファームウェアの再起動の通知 |
+| 出力 | `reference_command` | `rabbits_msgs/ReferenceCommand` | 機体への指令 |
+
+### パラメータ（2 つのノードで共通）
+
+| パラメータ | 内容 |
+|---|---|
+| `max_omni_vel` / `max_omni_rot_vel` | 走りの並進 [m/s] と旋回 [rad/s] の速度 |
+| `max_yaw_rot_vel` / `max_pitch_rot_vel` | 視点を動かす速度 [rad/s] |
+| `walk_scale` | 歩きの速度の倍率 |
+| `body_height_default` | 通常の車高（0〜1）。0 との差がしゃがみの幅になる |
+| `lean_roll` | リーンの傾き [rad] |
+| `fire_heat` | 1 発あたりの熱量（`game_client_node` だけ） |
+
+## 使い方
 
 ```bash
 ros2 launch rabbits_interface gamepad.launch.py
 ros2 launch rabbits_interface game_client.launch.py
+ros2 launch rabbits_interface gamepad.launch.py gamepad:=onefun_ps4
 ```
 
-関節の実際の位置（`joint_states`）は機体のフィードバックから `robot_bridge` が出すので、ここでは出さない。
+### 操作の割り当て
 
-## テスト
+| 操作 | キーボード・マウス | ゲームパッド |
+|---|---|---|
+| 並進 | W / A / S / D | 十字キー、左スティック |
+| 旋回 | Z / C | L2（左）/ R2（右） |
+| 視点 | マウス | 右スティック |
+| 射出 | 右クリック | R1 |
+| 装填 | 左クリック（右クリック中、熱量に余裕があるとき） | L1 |
+| 装填の逆転 | R | ○ |
+| 無限回転（押している間） | Space | × |
+| しゃがみ（押している間） | Shift | □ |
+| 歩き（押している間） | Ctrl | △ |
+| リーン 左 / 右（トグル） | Q / E | 背面ボタン |
+
+### ゲームパッドの番号
+
+`joy` の軸とボタンの添字は、機種と Linux のドライバで変わる。組み合わせごとに YAML を置き、launch の `gamepad:=<名前>` で選ぶ。
+
+| YAML | 機種と環境 |
+|---|---|
+| `dualshock4` | DualShock 4 を専用ドライバ（hid-sony / hid-playstation）で読む環境。既定 |
+| `onefun_ps4` | Onefun の PS4 互換機（背面ボタン付き）を WSL2（汎用 HID）で読んだ並び |
+| `onefun_ps4_native` | 同じ互換機を Linux の専用ドライバ（hid-playstation）で読む環境 |
+
+新しい機種や環境を足すときは、`ros2 run joy_linux joy_linux_node` と `ros2 topic echo /joy` を動かし、ボタンを 1 つずつ押して変わる添字を記録して、YAML を 1 つ足す。
+
+## ビルド・テスト
 
 ```bash
 colcon build --packages-up-to rabbits_interface
 colcon test --packages-select rabbits_interface
 colcon test-result --verbose
 ```
+
+## 運用上の注意
+
+- Linux の joystick は、トリガーを一度動かすまで半押し相当の値を報告する。まだ報告の無いトリガーは「離している」として扱っている
+- Onefun の互換機の背面ボタンは、本体のマクロで L3 / R3 に登録して使う
+- 関節名は URDF、モード名は bridge の YAML（`config/機体名.yaml`）と同じにする
+
+## 設計方針
+
+- 符号は REP-103 にそろえる。左旋回が正、見下ろす向きが pitch の正。入力機器の向きの違い（マウスの軸の反転など）は、ここで吸収する
+- 車体の速度は視点（カメラ）基準で出す。車体の座標へ回すのはファームウェア
+- 視点の目標は、マウスやスティックの相対移動を積分して作る。見上げと見下ろしは、メカの可動角で止める
+- ファームウェアの再起動の通知を受けたら、視点の目標を 0 に戻す。ファームウェア側の基準も起動時の向きに戻るため
+- ゲームパッドの入力が途絶えたら（USB が抜けたなど）指令を出すのをやめ、機体はファームウェアの途絶監視で止める。ここでは止める指令を作らない
+- しゃがみとリーンは、脚の可動域の下側を共用する。しゃがむとリーンは解除し、離しても戻さない。リーンはトグルで、反対側を押すと切り替わる
+- 関節の実際の位置（`joint_states`）は出さない。機体のフィードバックから bridge が出す
+
+## ライセンス
+
+MIT。[LICENSE](./LICENSE) を参照。
