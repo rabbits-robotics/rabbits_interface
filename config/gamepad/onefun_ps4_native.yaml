@@ -1,5 +1,5 @@
 # Onefun の PS4 互換コントローラー（背面ボタン付き）を Linux の専用ドライバ（hid-playstation）で読んだときの並び。
-# 2026-11-16 に Raspberry Pi 5（Ubuntu 24.04）へ Bluetooth でつないで joy_linux の番号を記録。
+# Raspberry Pi 5（Ubuntu 24.04）へ Bluetooth でつないで joy_linux の番号を記録した。
 # 軸とボタンは dualshock4.yaml と同じ DS4 標準の並び（L2 / R2 は軸 2 / 5 + ボタン 6 / 7）。
 # 背面ボタンは本体のマクロで L3 / R3 のコピーとして登録してあり、専用ドライバでは 11 / 12 に出る。
 # WSL2（汎用 HID）で USB 接続すると onefun_ps4.yaml の並びになる。
