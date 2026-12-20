@@ -36,7 +36,7 @@
 
 | パラメータ | 内容 |
 |---|---|
-| `max_omni_vel` / `max_omni_rot_vel` | 走りの並進 [m/s] と旋回 [rad/s] の速度 |
+| `max_omni_vel` / `max_omni_rot_vel` | 走りの並進 [m/s] と旋回 [rad/s] の速度。並進は、斜めでも大きさがこの値まで |
 | `max_yaw_rot_vel` / `max_pitch_rot_vel` | 視点を動かす速度 [rad/s] |
 | `walk_scale` | 歩きの速度の倍率 |
 | `body_height_default` | 通常の車高（0〜1）。0 との差がしゃがみの幅になる |

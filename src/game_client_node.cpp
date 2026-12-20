@@ -3,6 +3,8 @@
 #include <cmath>
 #include <functional>
 
+#include <rabcl/utils/utils.hpp>
+
 #include "rabbits_interface/reference_builder.hpp"
 
 using rabbits_interface::MODE_CHASSIS;
@@ -109,6 +111,8 @@ void GameClient::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
   if (in.key_d) {
     cmd.chassis_vel.y = -vel;
   }
+  // 斜めでも並進の大きさは vel まで（向きは保つ）
+  rabcl::Utils::LimitNorm(cmd.chassis_vel.x, cmd.chassis_vel.y, vel);
   if (in.key_z) {
     cmd.chassis_vel.z = rot;
   } else if (in.key_c) {

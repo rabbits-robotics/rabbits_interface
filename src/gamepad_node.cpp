@@ -3,6 +3,8 @@
 #include <cmath>
 #include <functional>
 
+#include <rabcl/utils/utils.hpp>
+
 #include "rabbits_interface/reference_builder.hpp"
 
 using rabbits_interface::MODE_CHASSIS;
@@ -120,6 +122,8 @@ void Gamepad::UpdateCmdVel(rabbits_msgs::msg::ReferenceCommand & cmd)
   if (Axis(layout_.dpad_x) != 0.0f) {
     cmd.chassis_vel.y = vel * Axis(layout_.dpad_x);
   }
+  // 斜めでも並進の大きさは vel まで（向きは保つ）
+  rabcl::Utils::LimitNorm(cmd.chassis_vel.x, cmd.chassis_vel.y, vel);
   // 旋回（トリガーは離して +1、全押しで -1）。L2 = 左旋回 = 正、R2 = 右旋回 = 負（REP-103）
   cmd.chassis_vel.z = rot * 0.5 * (1.0 - Trigger(layout_.l2, l2_seen_)) -
     rot * 0.5 * (1.0 - Trigger(layout_.r2, r2_seen_));

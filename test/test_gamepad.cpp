@@ -131,6 +131,38 @@ TEST_F(GamepadTest, LeftStickSetsChassis)
   EXPECT_DOUBLE_EQ(-0.5, cmd.chassis_vel.y);
 }
 
+// 斜めでも並進の大きさは max_omni_vel まで（向きは保つ）
+TEST_F(GamepadTest, LeftStickDiagonalKeepsSpeedWithinMax)
+{
+  auto joy = MakeJoy();
+  joy.axes[1] = 1.0f;
+  joy.axes[0] = -1.0f;
+  const auto cmd = Update(joy);
+  EXPECT_NEAR(std::sqrt(0.5), cmd.chassis_vel.x, 1e-9);
+  EXPECT_NEAR(-std::sqrt(0.5), cmd.chassis_vel.y, 1e-9);
+}
+
+TEST_F(GamepadTest, DpadDiagonalKeepsSpeedWithinMax)
+{
+  auto joy = MakeJoy();
+  joy.axes[7] = -1.0f;
+  joy.axes[6] = 1.0f;
+  const auto cmd = Update(joy);
+  EXPECT_NEAR(-std::sqrt(0.5), cmd.chassis_vel.x, 1e-9);
+  EXPECT_NEAR(std::sqrt(0.5), cmd.chassis_vel.y, 1e-9);
+}
+
+TEST_F(GamepadTest, WalkDiagonalKeepsSpeedWithinWalkSpeed)
+{
+  auto joy = MakeJoy();
+  joy.axes[7] = 1.0f;
+  joy.axes[6] = 1.0f;
+  joy.buttons[2] = 1;
+  const auto cmd = Update(joy);
+  EXPECT_NEAR(0.4, std::hypot(cmd.chassis_vel.x, cmd.chassis_vel.y), 1e-9);
+  EXPECT_NEAR(cmd.chassis_vel.x, cmd.chassis_vel.y, 1e-9);
+}
+
 TEST_F(GamepadTest, R2TurnsRight)
 {
   auto joy = MakeJoy();

@@ -105,6 +105,28 @@ TEST_F(GameClientTest, KeyCSetsChassisRotCw)
   EXPECT_DOUBLE_EQ(-2.0, Update(input).chassis_vel.z);
 }
 
+// 斜めでも並進の大きさは max_omni_vel まで（向きは保つ）
+TEST_F(GameClientTest, DiagonalKeysKeepSpeedWithinMax)
+{
+  auto input = MakeInput();
+  input.key_w = true;
+  input.key_d = true;
+  const auto cmd = Update(input);
+  EXPECT_NEAR(std::sqrt(0.5), cmd.chassis_vel.x, 1e-9);
+  EXPECT_NEAR(-std::sqrt(0.5), cmd.chassis_vel.y, 1e-9);
+}
+
+TEST_F(GameClientTest, WalkDiagonalKeepsSpeedWithinWalkSpeed)
+{
+  auto input = MakeInput();
+  input.key_s = true;
+  input.key_a = true;
+  input.key_ctrl = true;
+  const auto cmd = Update(input);
+  EXPECT_NEAR(0.4, std::hypot(cmd.chassis_vel.x, cmd.chassis_vel.y), 1e-9);
+  EXPECT_NEAR(-cmd.chassis_vel.x, cmd.chassis_vel.y, 1e-9);
+}
+
 TEST_F(GameClientTest, CtrlScalesVelocityAndSetsWalk)
 {
   auto input = MakeInput();
