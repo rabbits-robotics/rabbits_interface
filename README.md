@@ -40,7 +40,7 @@
 | `max_yaw_rot_vel` / `max_pitch_rot_vel` | 視点を動かす速度 [rad/s] |
 | `walk_scale` | 歩きの速度の倍率 |
 | `body_height_default` | 通常の車高（0〜1）。0 との差がしゃがみの幅になる |
-| `lean_roll` | リーンの傾き [rad] |
+| `lean_roll` | リーンの傾きの上限 [rad]。車高で出せる傾きを超える分は、機体の側で切られる |
 | `fire_heat` | 1 発あたりの熱量（`game_client_node` だけ） |
 
 ## 使い方
