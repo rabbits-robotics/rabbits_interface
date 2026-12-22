@@ -1,0 +1,26 @@
+# gamma の首 Yaw の追従の調整。視点を 0.5 / 1 / 2 / 4 rad/s で動かして止める（行きと戻り）。
+# 値を変えて試すときは、-p で上書きする:
+#   -p gains.yaw_joint.kp:=3000.0 -p gains.yaw_joint.kd:=450.0（0 = ファームウェアの値）
+#   -p modes.yaw_ff:=80（速度の目標の効き 0〜100 %。255 = ファームウェアの値）
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    imu_axis:
+      yaw_joint: "yaw"
+    steps:
+      - "yaw_joint +0.4 0.5 1.0"
+      - "yaw_joint -0.4 0.5 1.0"
+      - "yaw_joint +0.8 1.0 1.0"
+      - "yaw_joint -0.8 1.0 1.0"
+      - "yaw_joint +1.6 2.0 1.0"
+      - "yaw_joint -1.6 2.0 1.0"
+      - "yaw_joint +3.2 4.0 1.0"
+      - "yaw_joint -3.2 4.0 1.0"

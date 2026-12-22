@@ -1,0 +1,30 @@
+# gamma の首 Pitch の追従の調整。視点を −0.1 と +0.2 rad の間で、0.5 / 1 / 2 rad/s で動かして止める。
+# 可動角は −0.26（見上げ）〜 +0.52（見下ろし）。2 rad/s の段は動かす時間が短く、遅れは出ない（行き過ぎだけ見る）。
+# 値を変えて試すときは、-p で上書きする:
+#   -p gains.pitch_joint.kp:=8.0 -p gains.pitch_joint.kd:=0.4（0 = ファームウェアの値）
+#   -p modes.imu_lead:=40（IMU の向きを先へ進める時間 0〜100 ms。255 = ファームウェアの値）
+#   -p modes.stabilize:=0（首の安定化なし）
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    initial:
+      pitch_joint: -0.1
+    limit:
+      pitch_joint: [-0.2, 0.45]
+    imu_axis:
+      pitch_joint: "pitch"
+    steps:
+      - "pitch_joint +0.3 0.5 1.0"
+      - "pitch_joint -0.3 0.5 1.0"
+      - "pitch_joint +0.3 1.0 1.0"
+      - "pitch_joint -0.3 1.0 1.0"
+      - "pitch_joint +0.3 2.0 1.0"
+      - "pitch_joint -0.3 2.0 1.0"

@@ -43,9 +43,22 @@ ament_target_dependencies(game_client_node
   rabcl
 )
 
+add_executable(sequence_node
+  src/sequence_node.cpp
+  src/sequence.cpp
+)
+ament_target_dependencies(sequence_node
+  rclcpp
+  sensor_msgs
+  std_msgs
+  rabbits_msgs
+  rabcl
+)
+
 install(TARGETS
   gamepad_node
   game_client_node
+  sequence_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -77,6 +90,16 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_gamepad test/test_gamepad.cpp)
   target_link_libraries(test_gamepad gamepad_lib)
+
+  add_library(sequence_lib STATIC src/sequence_node.cpp src/sequence.cpp)
+  ament_target_dependencies(sequence_lib rclcpp sensor_msgs std_msgs rabbits_msgs rabcl)
+  target_compile_definitions(sequence_lib PRIVATE RABBITS_INTERFACE_EXCLUDE_MAIN)
+
+  ament_add_gtest(test_sequence test/test_sequence.cpp)
+  target_link_libraries(test_sequence sequence_lib)
+
+  ament_add_gtest(test_sequence_node test/test_sequence_node.cpp)
+  target_link_libraries(test_sequence_node sequence_lib)
 endif()
 
 ament_package()
