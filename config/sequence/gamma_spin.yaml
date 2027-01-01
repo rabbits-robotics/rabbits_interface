@@ -1,0 +1,33 @@
+# gamma の無限回転。入り、回転中、終わりと、回りながらの前後の並進（0.3 m/s）。
+# 接地で流す。0.9 m の幅の囲いの中心に、機体を置いて始める。中心から 0.12 m までの範囲を動いて、中心に帰る。
+# 車輪が滑ると少しずつずれるので、1 つ流すたびに中心へ置き直す。壁に近づいたら Ctrl-C で止める。
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    repeat: 3
+    settle_time: 5.0  # 記録する側（ros2 bag record）がつながるのを待つ。1 s では、動き始めの指令が記録から欠けることがある
+    limit:
+      chassis_x: [-0.3, 0.3]
+    steps:
+      # その場で回って止まる
+      - "mode:chassis 1 4.0"
+      - "mode:chassis 0 2.5"
+      # 回りながら前後に進む
+      - "mode:chassis 1 1.5"
+      - "chassis_x -0.3 100.0 0.397"
+      - "chassis_x +0.3 100.0 1.0"
+      - "chassis_x +0.3 100.0 0.797"
+      - "chassis_x -0.3 100.0 1.0"
+      - "chassis_x -0.3 100.0 0.797"
+      - "chassis_x +0.3 100.0 1.0"
+      - "chassis_x +0.3 100.0 0.397"
+      - "chassis_x -0.3 100.0 1.0"
+      - "mode:chassis 0 2.5"

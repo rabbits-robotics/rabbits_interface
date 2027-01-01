@@ -13,7 +13,9 @@ using rabbits_interface::CheckLimits;
 using rabbits_interface::Euler;
 using rabbits_interface::EulerFromQuaternion;
 using rabbits_interface::Median;
+using rabbits_interface::ParseSequenceStep;
 using rabbits_interface::ParseStep;
+using rabbits_interface::StepAction;
 using rabbits_interface::WriteChannels;
 using rabcl::MotionStep;
 
@@ -54,7 +56,7 @@ TEST(Sequence, ParseStepReadsFourFields)
   EXPECT_FLOAT_EQ(step.rate, 10.0f);
 }
 
-// 動かす量が 0 の段は、待つだけ（速さは 0 でもよい）
+// 動かす量が 0 の step は、待つだけ（速さは 0 でもよい）
 TEST(Sequence, ParseStepAcceptsWaitStep)
 {
   MotionStep step = {};
@@ -62,6 +64,48 @@ TEST(Sequence, ParseStepAcceptsWaitStep)
   ASSERT_TRUE(ParseStep("yaw_joint 0 0 0.5", CHANNELS, step, error)) << error;
   EXPECT_FLOAT_EQ(step.delta, 0.0f);
   EXPECT_FLOAT_EQ(step.hold, 0.5f);
+}
+
+TEST(Sequence, ParseSequenceStepReadsModeSilenceAndMove)
+{
+  const std::vector<std::string> modes = {"load", "fire", "chassis"};
+  MotionStep step = {};
+  StepAction action;
+  std::string error;
+  ASSERT_TRUE(ParseSequenceStep("mode:chassis 1 4.0", CHANNELS, modes, step, action, error)) <<
+    error;
+  EXPECT_EQ(action.kind, StepAction::Kind::MODE);
+  EXPECT_EQ(action.mode, 2);
+  EXPECT_EQ(action.value, 1);
+  EXPECT_FLOAT_EQ(step.delta, 0.0f);
+  EXPECT_FLOAT_EQ(step.hold, 4.0f);
+  ASSERT_TRUE(ParseSequenceStep("mode:load 255 0.05", CHANNELS, modes, step, action, error)) <<
+    error;
+  EXPECT_EQ(action.value, 255);
+  ASSERT_TRUE(ParseSequenceStep("silence 1.5", CHANNELS, modes, step, action, error)) << error;
+  EXPECT_EQ(action.kind, StepAction::Kind::SILENCE);
+  EXPECT_FLOAT_EQ(step.hold, 1.5f);
+  ASSERT_TRUE(
+    ParseSequenceStep("pitch_joint 0.3 0.5 1.0", CHANNELS, modes, step, action, error)) << error;
+  EXPECT_EQ(action.kind, StepAction::Kind::MOVE);
+  EXPECT_EQ(step.channel, 1);
+}
+
+TEST(Sequence, ParseSequenceStepRejectsBadLines)
+{
+  const std::vector<std::string> modes = {"load", "fire", "chassis"};
+  const std::vector<std::string> bad = {
+    "", "mode:spin 1 1.0", "mode: 1 1.0", "mode:chassis 1", "mode:chassis 1 1.0 2.0",
+    "mode:chassis 256 1.0", "mode:chassis -1 1.0", "mode:chassis 0.5 1.0", "mode:chassis on 1.0",
+    "mode:chassis 1 0.04", "mode:chassis 1 nan", "silence", "silence 0", "silence -1.0",
+    "silence 1.0 1.0", "silence long", "elbow_joint 0.3 0.5 1.0"};
+  for (const std::string & line : bad) {
+    MotionStep step = {};
+    StepAction action;
+    std::string error;
+    EXPECT_FALSE(ParseSequenceStep(line, CHANNELS, modes, step, action, error)) << line;
+    EXPECT_FALSE(error.empty()) << line;
+  }
 }
 
 TEST(Sequence, ParseStepRejectsBadLines)

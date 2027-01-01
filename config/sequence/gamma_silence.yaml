@@ -1,0 +1,22 @@
+# gamma の指令の途絶と復帰。車輪を回したまま 1.5 s 送信を止める（ファームウェアは 0.5 s で途絶とみなす）。
+# 台上で、車輪を浮かせて流す。接地では流さない（途絶とみなすまで走り続ける）。
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    repeat: 3
+    settle_time: 5.0  # 記録する側（ros2 bag record）がつながるのを待つ。1 s では、動き始めの指令が記録から欠けることがある
+    limit:
+      chassis_x: [0.0, 0.3]
+    steps:
+      - "chassis_x +0.3 100.0 1.0"
+      - "silence 1.5"
+      - "chassis_x 0 0 1.0"
+      - "chassis_x -0.3 100.0 1.0"

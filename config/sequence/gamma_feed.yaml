@@ -1,0 +1,22 @@
+# gamma の射出と装填。弾を撃つ。弾が外へ出ない囲いの中で流す。車体は動かさないので、接地のままでよい。
+# 囲いを閉じ、中に人がいないことを確かめてから流す。壁が近いので、跳ね返りに注意する。
+# 1 回 0.5 s の装填で約 5 発。このノードは熱量を見ないので、装填の時間を延ばさない
+# （1 発で熱量 10、上限 90、毎秒 25 下がる。1 周の間に下がりきる）。
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    repeat: 3
+    settle_time: 5.0  # 記録する側（ros2 bag record）がつながるのを待つ。1 s では、動き始めの指令が記録から欠けることがある
+    steps:
+      - "mode:fire 1 1.0"
+      - "mode:load 1 0.5"
+      - "mode:load 0 1.5"
+      - "mode:fire 0 3.0"

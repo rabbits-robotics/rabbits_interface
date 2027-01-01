@@ -19,19 +19,20 @@
 #include "rabbits_interface/sequence.hpp"
 
 // 決まった指令の並びを reference_command に流し、関節の応答を測る。モータ単体の試験とゲインの調整用。
-// 並びの 1 段 = 1 つのチャンネル（関節の位置、車体の速度、車高と傾き）を、ある量だけ、ある速さで動かして、ある時間止める。
+// 並びの 1 step = 1 つのチャンネル（関節の位置、車体の速度、車高と傾き）を、ある量だけ、ある速さで動かして、ある時間止める。
 // 並び、始めの値、関節ごとの kp / kd、モードの値は、パラメータ（config/sequence/<名前>.yaml）で与える。
+// モードを途中で変える step と、送信を止める step（指令の途絶を試す）も置ける。
 // 進み方: 待つ（ほかに指令を出しているノードがあれば、始めずに終わる）→ 始めの値を送る → 並びを流す →
 //   終わりの指令（車体の速度 0、kp / kd 0、modes_on_exit）を送る → 終わる。
 //   始めたあとで、ほかのノードが指令を出し始めたら、終わりの指令を送って止まる。
-// 測るのは、関節の位置を動かす段だけ（待つだけの段は測らない）。目標は motor_commands、実際の値は joint_states、
+// 測るのは、関節の位置を動かす step だけ（待つだけの step は測らない）。目標は motor_commands、実際の値は joint_states、
 // IMU は imu/data から取る。目標と関節角は、ファームウェアの同じ周期のものを組にする
 class SequencePlayer : public rclcpp::Node
 {
 public:
   enum class Phase {WAIT, SETTLE, RUN, EXIT, DONE};
 
-  // 1 段の結果（関節の位置を動かした段だけ）
+  // 1 step の結果（関節の位置を動かした step だけ）
   struct StepReport
   {
     int step;             // 並びの中の番号（0 始まり）
@@ -40,7 +41,7 @@ public:
     float delta;
     float rate;
     rabcl::ResponseResult joint;  // 目標（motor_commands）に対する関節角（joint_states）
-    float effort_max;             // その段の間の、effort（joint_states）の絶対値の最大
+    float effort_max;             // その step の間の、effort（joint_states）の絶対値の最大
     bool has_imu;                 // imu_axis を指定した関節で、IMU でも測った
     rabcl::ResponseResult imu;    // IMU の向き（目標は無いので、遅れは出ない）
   };
@@ -102,10 +103,14 @@ private:
   bool StopIfOtherPublisher();
   void Publish(bool exiting);
   void BeginStep();
-  // 段を閉じる。report が true なら、測った結果を残して表示する
+  // from 番から count step 分の動作（モードの変更）を、順に行う
+  void ApplyActions(int from, int count);
+  // いまの step が、送信を止める step か
+  bool Silent() const;
+  // step を閉じる。report が true なら、測った結果を残して表示する
   void EndStep(bool report);
   void PrintSummary() const;
-  // いまの段が、測る関節を動かす段なら、その関節の番号。違えば −1
+  // いまの step が、測る関節を動かす step なら、その関節の番号。違えば −1
   int ActiveJoint() const;
   // 標本を測定に足す。target は受けた目標（無ければ NaN）。関節角にいちばん近い向きの差でつなぐ
   void AddJointSample(const JointSample & sample, double target);
@@ -124,10 +129,11 @@ private:
   std::vector<std::string> channels_;
   std::vector<JointConfig> joint_configs_;
   std::vector<std::string> mode_names_;
-  std::vector<uint8_t> modes_;
+  std::vector<uint8_t> modes_;  // いまの値（モードを変える step で変わる）
   std::vector<uint8_t> modes_on_exit_;
   std::vector<double> initial_;
   std::vector<rabcl::MotionStep> steps_;
+  std::vector<rabbits_interface::StepAction> actions_;  // steps_ と同じ並び
   int repeat_ = 1;
   double settle_time_ = 1.0;
 
@@ -140,7 +146,7 @@ private:
   size_t published_ = 0;
 
   // 測定
-  int step_started_ = 0;  // BeginStep した段の通し番号（sequence_->started()）
+  int step_started_ = 0;  // BeginStep した step の通し番号（sequence_->started()）
   int step_index_ = 0;
   int step_cycle_ = 0;
   bool step_open_ = false;

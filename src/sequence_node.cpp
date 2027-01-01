@@ -14,16 +14,17 @@
 using rabbits_interface::CHANNEL_BODY_HEIGHT;
 using rabbits_interface::ChannelLimit;
 using rabbits_interface::FIXED_CHANNEL_COUNT;
+using rabbits_interface::StepAction;
 
 namespace
 {
 
-// 幅 ±0.01、遅れを測るのは 0.25 s 以上動かした段、最後の値は止めている間の終わりの 0.2 s の平均
+// 幅 ±0.01、遅れを測るのは 0.25 s 以上動かした step、最後の値は止めている間の終わりの 0.2 s の平均
 constexpr rabcl::ResponseMeterConfig METER_CONFIG = {0.01f, 0.25f, 0.2f};
 // 同じ周期（10 ms）の関節角と目標とみなす、時刻の差の上限。ファームウェアは関節角 → 目標の順で続けて送る
 constexpr double PAIR_WINDOW_S = 0.005;
 constexpr double DEFAULT_BODY_HEIGHT = 0.75;
-constexpr double MAX_DT_S = 0.05;  // タイマーが遅れたときに、1 回で進める時間の上限
+constexpr double MAX_DT_S = rabbits_interface::MIN_ACTION_TIME_S;  // タイマーが遅れたときに、1 回で進める時間の上限
 constexpr const char * IMU_AXES[3] = {"yaw", "pitch", "roll"};
 const double NaN = std::numeric_limits<double>::quiet_NaN();
 
@@ -46,7 +47,7 @@ bool SamePeriod(double joint_stamp, double command_stamp)
   return diff >= 0.0 && diff <= PAIR_WINDOW_S;
 }
 
-// 1 段の結果を 1 行にする。with_lag が false なら、遅れと残りは出さない（IMU）
+// 1 step の結果を 1 行にする。with_lag が false なら、遅れと残りは出さない（IMU）
 std::string FormatResult(const rabcl::ResponseResult & r, float rate, bool with_lag)
 {
   char buffer[256];
@@ -172,6 +173,19 @@ void SequencePlayer::Configure()
   }
   const size_t joint_count = joints_.size();
 
+  // モード。終わりの値は、指定が無ければ 0（安定化だけは、流している間の値のまま）
+  mode_names_ = this->declare_parameter(
+    "mode_names",
+    std::vector<std::string>{rabbits_interface::MODE_LOAD, rabbits_interface::MODE_FIRE,
+      rabbits_interface::MODE_SPEED, rabbits_interface::MODE_CHASSIS,
+      rabbits_interface::MODE_STABILIZE});
+  for (const std::string & name : mode_names_) {
+    const bool stabilize = name == rabbits_interface::MODE_STABILIZE;
+    const uint8_t value = DeclareModeValue("modes." + name, stabilize ? 1 : 0);
+    modes_.push_back(value);
+    modes_on_exit_.push_back(DeclareModeValue("modes_on_exit." + name, stabilize ? value : 0));
+  }
+
   // 並び
   const std::vector<std::string> lines =
     this->declare_parameter("steps", std::vector<std::string>{});
@@ -182,11 +196,15 @@ void SequencePlayer::Configure()
   for (const std::string & line : lines) {
     rabcl::MotionStep step = {};
     std::string error;
-    if (!rabbits_interface::ParseStep(line, channels_, step, error)) {
+    StepAction action;
+    if (!rabbits_interface::ParseSequenceStep(
+        line, channels_, mode_names_, step, action, error))
+    {
       throw std::runtime_error(error);
     }
     steps_.push_back(step);
-    in_steps[step.channel] = true;
+    actions_.push_back(action);
+    in_steps[step.channel] = in_steps[step.channel] || action.kind == StepAction::Kind::MOVE;
   }
   repeat_ = static_cast<int>(this->declare_parameter<int64_t>("repeat", 1));
   settle_time_ = DeclareNumber("settle_time", 1.0);
@@ -231,19 +249,6 @@ void SequencePlayer::Configure()
       config.imu_axis = static_cast<int>(it - std::begin(IMU_AXES));
     }
     joint_configs_.push_back(config);
-  }
-
-  // モード。終わりの値は、指定が無ければ 0（安定化だけは、流している間の値のまま）
-  mode_names_ = this->declare_parameter(
-    "mode_names",
-    std::vector<std::string>{rabbits_interface::MODE_LOAD, rabbits_interface::MODE_FIRE,
-      rabbits_interface::MODE_SPEED, rabbits_interface::MODE_CHASSIS,
-      rabbits_interface::MODE_STABILIZE});
-  for (const std::string & name : mode_names_) {
-    const bool stabilize = name == rabbits_interface::MODE_STABILIZE;
-    const uint8_t value = DeclareModeValue("modes." + name, stabilize ? 1 : 0);
-    modes_.push_back(value);
-    modes_on_exit_.push_back(DeclareModeValue("modes_on_exit." + name, stabilize ? value : 0));
   }
 
   values_ = initial_;
@@ -350,6 +355,7 @@ void SequencePlayer::Tick(double dt)
           this->get_logger(), "playing %zu steps, repeat %d%s", steps_.size(), repeat_,
           repeat_ <= 0 ? " (until stopped)" : "");
         EnterPhase(Phase::RUN);
+        ApplyActions(sequence_->step(), 1);
         BeginStep();
       }
       break;
@@ -360,6 +366,8 @@ void SequencePlayer::Tick(double dt)
       sequence_->Update(static_cast<float>(dt));
       if (sequence_->finished() || sequence_->started() != step_started_) {
         EndStep(true);
+        // 1 回で 2 step 以上進んでも、間の step の動作を抜かさない
+        ApplyActions(step_index_ + 1, sequence_->started() - step_started_);
         if (!sequence_->finished()) {
           BeginStep();
         }
@@ -371,7 +379,7 @@ void SequencePlayer::Tick(double dt)
         PrintSummary();
         EnterPhase(Phase::EXIT);
         Publish(true);
-      } else {
+      } else if (!Silent()) {
         Publish(false);
       }
       break;
@@ -393,7 +401,7 @@ void SequencePlayer::RequestStop()
   } else if (phase_ == Phase::SETTLE) {
     EnterPhase(Phase::EXIT);
   } else if (phase_ == Phase::RUN) {
-    EndStep(false);  // 途中で止めた段は、結果に入れない
+    EndStep(false);  // 途中で止めた step は、結果に入れない
     PrintSummary();
     EnterPhase(Phase::EXIT);
   }
@@ -405,11 +413,33 @@ void SequencePlayer::BeginStep()
   step_index_ = sequence_->step();
   step_cycle_ = sequence_->cycle();
   step_open_ = true;
-  pending_.valid = false;  // 前の段の標本は、この段に入れない
+  pending_.valid = false;  // 前の step の標本は、この step に入れない
   const float direction = steps_[step_index_].delta < 0.0f ? -1.0f : 1.0f;
   joint_meter_.Begin(direction);
   imu_meter_.Begin(direction);
   effort_max_ = 0.0f;
+}
+
+void SequencePlayer::ApplyActions(int from, int count)
+{
+  const int n = static_cast<int>(actions_.size());
+  // 1 周より多く進んだら、最後の 1 周だけでよい（モードの値は、最後に変えた値で決まる）
+  const int skip = std::max(count - n, 0);
+  for (int i = 0; i < count - skip; ++i) {
+    const StepAction & action = actions_[(from % n + skip % n + i) % n];
+    if (action.kind == StepAction::Kind::MODE) {
+      modes_[action.mode] = action.value;
+      RCLCPP_INFO(
+        this->get_logger(), "mode %s = %d", mode_names_[action.mode].c_str(), action.value);
+    } else if (action.kind == StepAction::Kind::SILENCE) {
+      RCLCPP_INFO(this->get_logger(), "silence");
+    }
+  }
+}
+
+bool SequencePlayer::Silent() const
+{
+  return actions_[sequence_->step()].kind == StepAction::Kind::SILENCE;
 }
 
 int SequencePlayer::ActiveJoint() const
@@ -418,7 +448,7 @@ int SequencePlayer::ActiveJoint() const
     return -1;
   }
   const rabcl::MotionStep & step = steps_[step_index_];
-  // 待つだけの段（動かす量 0）は測らない
+  // 待つだけの step（動かす量 0）は測らない
   if (step.delta == 0.0f || step.channel >= static_cast<int>(joints_.size()) ||
     !joint_configs_[step.channel].measure)
   {
@@ -481,7 +511,7 @@ void SequencePlayer::EndStep(bool report)
   reports_.push_back(r);
 }
 
-// 並びの中の番号が同じ段をまとめて、中央値と最大を出す
+// 並びの中の番号が同じ step をまとめて、中央値と最大を出す
 void SequencePlayer::PrintSummary() const
 {
   if (reports_.empty()) {
@@ -576,7 +606,7 @@ void SequencePlayer::JointStateCB(const sensor_msgs::msg::JointState::SharedPtr 
     {
       continue;
     }
-    // 角度は、測っていない間もつないでおく（段をまたいで、±π で跳ばない）
+    // 角度は、測っていない間もつないでおく（step をまたいで、±π で跳ばない）
     const double raw = msg->position[i];
     const double actual = actual_unwrap_[j].Update(raw);
     if (static_cast<int>(j) != active) {

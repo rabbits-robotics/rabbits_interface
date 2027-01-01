@@ -1,0 +1,80 @@
+# gamma の並進と旋回。静止 10 s、前後、左右、斜め 2 方向（0.6 m/s）、旋回（1.0 rad/s で 90°）。
+# 接地で流す。0.9 m の幅の囲いの中心に、機体を置いて始める。中心から 0.12 m までの範囲を動いて、中心に帰る。
+# 車輪が滑ると少しずつずれるので、1 つ流すたびに中心へ置き直す。壁に近づいたら Ctrl-C で止める。
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    repeat: 3
+    settle_time: 5.0  # 記録する側（ros2 bag record）がつながるのを待つ。1 s では、動き始めの指令が記録から欠けることがある
+    limit:
+      chassis_x: [-0.6, 0.6]
+      chassis_y: [-0.6, 0.6]
+      chassis_wz: [-1.0, 1.0]
+    steps:
+      # 静止
+      - "chassis_x 0 0 10.0"
+      # 前後。中心の後ろへ寄せて、前へ、後ろへ、中心へ
+      - "chassis_x -0.300 100.0 0.397"
+      - "chassis_x +0.300 100.0 1.0"
+      - "chassis_x +0.600 100.0 0.394"
+      - "chassis_x -0.600 100.0 1.5"
+      - "chassis_x -0.600 100.0 0.394"
+      - "chassis_x +0.600 100.0 1.5"
+      - "chassis_x +0.300 100.0 0.397"
+      - "chassis_x -0.300 100.0 1.0"
+      # 左右
+      - "chassis_y -0.300 100.0 0.397"
+      - "chassis_y +0.300 100.0 1.0"
+      - "chassis_y +0.600 100.0 0.394"
+      - "chassis_y -0.600 100.0 1.5"
+      - "chassis_y -0.600 100.0 0.394"
+      - "chassis_y +0.600 100.0 1.5"
+      - "chassis_y +0.300 100.0 0.397"
+      - "chassis_y -0.300 100.0 1.0"
+      # 斜め（左前と右後ろ）
+      - "chassis_x -0.212 100.0 0.0"
+      - "chassis_y -0.212 100.0 0.396"
+      - "chassis_x +0.212 100.0 0.0"
+      - "chassis_y +0.212 100.0 1.0"
+      - "chassis_x +0.424 100.0 0.0"
+      - "chassis_y +0.424 100.0 0.392"
+      - "chassis_x -0.424 100.0 0.0"
+      - "chassis_y -0.424 100.0 1.5"
+      - "chassis_x -0.424 100.0 0.0"
+      - "chassis_y -0.424 100.0 0.392"
+      - "chassis_x +0.424 100.0 0.0"
+      - "chassis_y +0.424 100.0 1.5"
+      - "chassis_x +0.212 100.0 0.0"
+      - "chassis_y +0.212 100.0 0.396"
+      - "chassis_x -0.212 100.0 0.0"
+      - "chassis_y -0.212 100.0 1.0"
+      # 斜め（右前と左後ろ）
+      - "chassis_x -0.212 100.0 0.0"
+      - "chassis_y +0.212 100.0 0.396"
+      - "chassis_x +0.212 100.0 0.0"
+      - "chassis_y -0.212 100.0 1.0"
+      - "chassis_x +0.424 100.0 0.0"
+      - "chassis_y -0.424 100.0 0.392"
+      - "chassis_x -0.424 100.0 0.0"
+      - "chassis_y +0.424 100.0 1.5"
+      - "chassis_x -0.424 100.0 0.0"
+      - "chassis_y +0.424 100.0 0.392"
+      - "chassis_x +0.424 100.0 0.0"
+      - "chassis_y -0.424 100.0 1.5"
+      - "chassis_x +0.212 100.0 0.0"
+      - "chassis_y -0.212 100.0 0.396"
+      - "chassis_x -0.212 100.0 0.0"
+      - "chassis_y +0.212 100.0 1.0"
+      # 旋回
+      - "chassis_wz +1.0 100.0 1.561"
+      - "chassis_wz -1.0 100.0 1.5"
+      - "chassis_wz -1.0 100.0 1.561"
+      - "chassis_wz +1.0 100.0 1.5"

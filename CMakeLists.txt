@@ -100,6 +100,8 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_sequence_node test/test_sequence_node.cpp)
   target_link_libraries(test_sequence_node sequence_lib)
+  target_compile_definitions(test_sequence_node PRIVATE
+    SEQUENCE_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config/sequence")
 endif()
 
 ament_package()

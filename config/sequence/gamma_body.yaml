@@ -1,0 +1,30 @@
+# gamma の脚の動き。リーンの左右、左から右への切り替え、しゃがみ。台上で、脚を浮かせて流す。
+sequence_node:
+  ros__parameters:
+    joints: ["yaw_joint", "pitch_joint"]
+    mode_names: ["load", "fire", "speed", "chassis", "stabilize", "yaw_ff", "imu_lead"]
+    modes:
+      stabilize: 1
+      yaw_ff: 255
+      imu_lead: 255
+    modes_on_exit:
+      yaw_ff: 255
+      imu_lead: 255
+    repeat: 3
+    settle_time: 5.0  # 記録する側（ros2 bag record）がつながるのを待つ。1 s では、動き始めの指令が記録から欠けることがある
+    limit:
+      body_roll: [-0.15, 0.15]
+      body_height: [0.0, 0.75]
+    steps:
+      - "body_roll -0.15 100.0 1.5"
+      - "body_roll +0.15 100.0 1.5"
+      - "body_roll +0.15 100.0 1.5"
+      - "body_roll -0.15 100.0 1.5"
+      # 左 → 右 → 左の切り替え
+      - "body_roll -0.15 100.0 1.5"
+      - "body_roll +0.30 100.0 1.5"
+      - "body_roll -0.30 100.0 1.5"
+      - "body_roll +0.15 100.0 1.5"
+      # しゃがみ
+      - "body_height -0.75 100.0 1.5"
+      - "body_height +0.75 100.0 1.5"

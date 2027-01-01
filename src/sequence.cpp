@@ -28,6 +28,34 @@ std::string Describe(const std::string & line, const std::string & reason)
   return "step '" + line + "': " + reason;
 }
 
+std::vector<std::string> Split(const std::string & line)
+{
+  std::istringstream stream(line);
+  std::vector<std::string> tokens;
+  std::string token;
+  while (stream >> token) {
+    tokens.push_back(token);
+  }
+  return tokens;
+}
+
+constexpr const char * MODE_PREFIX = "mode:";
+constexpr const char * SILENCE = "silence";
+
+// モードを変える step と、送信を止める step の時間を読んで、待つだけの step にする
+bool ParseActionTime(
+  const std::string & line, const std::string & text, rabcl::MotionStep & step,
+  std::string & error)
+{
+  double time = 0.0;
+  if (!ParseNumber(text, time) || time < MIN_ACTION_TIME_S) {
+    error = Describe(line, "time must be a number, at least 0.05 s");
+    return false;
+  }
+  step = rabcl::MotionStep{0, 0.0f, 0.0f, static_cast<float>(time)};
+  return true;
+}
+
 }  // namespace
 
 std::vector<std::string> ChannelNames(const std::vector<std::string> & joints)
@@ -43,12 +71,7 @@ bool ParseStep(
   const std::string & line, const std::vector<std::string> & channels,
   rabcl::MotionStep & step, std::string & error)
 {
-  std::istringstream stream(line);
-  std::vector<std::string> tokens;
-  std::string token;
-  while (stream >> token) {
-    tokens.push_back(token);
-  }
+  const std::vector<std::string> tokens = Split(line);
   if (tokens.size() != 4) {
     error = Describe(line, "expected '<channel> <delta> <rate> <hold>'");
     return false;
@@ -77,6 +100,56 @@ bool ParseStep(
     return false;
   }
   step = parsed;
+  return true;
+}
+
+bool ParseSequenceStep(
+  const std::string & line, const std::vector<std::string> & channels,
+  const std::vector<std::string> & mode_names, rabcl::MotionStep & step, StepAction & action,
+  std::string & error)
+{
+  const std::vector<std::string> tokens = Split(line);
+  const std::string head = tokens.empty() ? std::string() : tokens[0];
+  if (head == SILENCE) {
+    if (tokens.size() != 2) {
+      error = Describe(line, "expected 'silence <time>'");
+      return false;
+    }
+    if (!ParseActionTime(line, tokens[1], step, error)) {
+      return false;
+    }
+    action = StepAction{StepAction::Kind::SILENCE, -1, 0};
+    return true;
+  }
+  const std::string prefix = MODE_PREFIX;
+  if (head.compare(0, prefix.size(), prefix) == 0) {
+    if (tokens.size() != 3) {
+      error = Describe(line, "expected 'mode:<name> <value> <time>'");
+      return false;
+    }
+    const std::string name = head.substr(prefix.size());
+    const auto it = std::find(mode_names.begin(), mode_names.end(), name);
+    if (it == mode_names.end()) {
+      error = Describe(line, "unknown mode '" + name + "'");
+      return false;
+    }
+    double value = 0.0;
+    if (!ParseNumber(tokens[1], value) || value != std::clamp(std::floor(value), 0.0, 255.0)) {
+      error = Describe(line, "mode value must be an integer, 0 to 255");
+      return false;
+    }
+    if (!ParseActionTime(line, tokens[2], step, error)) {
+      return false;
+    }
+    action = StepAction{
+      StepAction::Kind::MODE, static_cast<int>(it - mode_names.begin()),
+      static_cast<uint8_t>(value)};
+    return true;
+  }
+  if (!ParseStep(line, channels, step, error)) {
+    return false;
+  }
+  action = StepAction{};
   return true;
 }
 

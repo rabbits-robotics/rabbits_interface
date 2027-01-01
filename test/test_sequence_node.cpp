@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -153,16 +154,16 @@ TEST_F(SequenceNodeTest, PlaysStepsOnEachKindOfChannel)
   Tick(15);  // 0.15 s: pitch を動かしている
   EXPECT_NEAR(Joint("pitch_joint"), 0.05, 0.011);
   EXPECT_DOUBLE_EQ(node_->command().chassis_vel.x, 0.0);
-  Tick(35);  // 0.5 s: 2 段目に入って 0.1 s
+  Tick(35);  // 0.5 s: 2 つ目の step に入って 0.1 s
   EXPECT_NEAR(Joint("pitch_joint"), 0.2, 1e-6);
   EXPECT_NEAR(node_->command().chassis_vel.x, 0.1, 0.011);
   EXPECT_FLOAT_EQ(node_->command().body_height, 0.75f);
-  Tick(40);  // 0.9 s: 3 段目に入って 0.1 s
+  Tick(40);  // 0.9 s: 3 つ目の step に入って 0.1 s
   EXPECT_NEAR(Joint("pitch_joint"), 0.2, 1e-6);
   EXPECT_NEAR(node_->command().chassis_vel.x, 0.2, 1e-6);
   EXPECT_NEAR(node_->command().body_height, 0.65, 0.011);
   EXPECT_EQ(node_->phase(), Phase::RUN);
-  EXPECT_TRUE(node_->reports().empty());  // 目標も関節角も届いていないが、関節の段は 1 つ終わっている
+  EXPECT_TRUE(node_->reports().empty());  // 目標も関節角も届いていないが、関節の step は 1 つ終わっている
 }
 
 // 終わったら、車体の速度 0、kp / kd 0、modes_on_exit の値を 0.3 s 送る。関節の位置は最後の値のまま
@@ -205,6 +206,137 @@ TEST_F(SequenceNodeTest, FinishesWithExitCommand)
   const size_t published = node_->published();
   Tick(10);
   EXPECT_EQ(node_->published(), published);  // 終わったあとは出さない
+}
+
+// モードを変える step。値は次に変えるまで残り、次の周へも持ち越す。終わりは modes_on_exit
+TEST_F(SequenceNodeTest, ModeStepsChangeModes)
+{
+  Make({
+    Steps({"chassis_x 0 0 0.1", "mode:chassis 1 0.2", "chassis_x 0.2 100.0 0.1",
+      "mode:fire 1 0.1"}),
+    rclcpp::Parameter("settle_time", 0.0),
+    rclcpp::Parameter("repeat", 2),
+  });
+  ASSERT_TRUE(node_->ok());
+  ASSERT_GE(TickUntil(Phase::RUN), 0);
+  Tick(8);
+  EXPECT_EQ(GetMode(node_->command(), "chassis"), 0);
+  Tick(5);  // 0.13 s
+  EXPECT_EQ(GetMode(node_->command(), "chassis"), 1);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 0);
+  Tick(22);  // 0.35 s: 並進の step でも、値は残る
+  EXPECT_EQ(GetMode(node_->command(), "chassis"), 1);
+  EXPECT_NEAR(node_->command().chassis_vel.x, 0.2, 1e-6);
+  Tick(10);  // 0.45 s
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 1);
+  Tick(10);  // 0.55 s: 2 周目の最初の step
+  EXPECT_EQ(GetMode(node_->command(), "chassis"), 1);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 1);
+  ASSERT_GE(TickUntil(Phase::EXIT), 0);
+  EXPECT_EQ(GetMode(node_->command(), "chassis"), 0);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 0);
+  EXPECT_DOUBLE_EQ(node_->command().chassis_vel.x, 0.0);
+}
+
+// 並びの最初の step がモードでも、始まりから効く
+TEST_F(SequenceNodeTest, FirstStepCanBeMode)
+{
+  Make({Steps({"mode:fire 1 0.1"}), rclcpp::Parameter("settle_time", 0.0)});
+  ASSERT_TRUE(node_->ok());
+  ASSERT_GE(TickUntil(Phase::RUN), 0);
+  Tick(1);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 1);
+}
+
+// 1 回でいくつも step が進んでも、間のモードの変更が抜けない
+TEST_F(SequenceNodeTest, ModeStepsAreNotSkippedByALongTick)
+{
+  Make({
+    Steps({"chassis_x 0 0 0.1", "mode:fire 1 0.05", "mode:load 1 0.05", "mode:load 2 0.05",
+      "chassis_x 0 0 1.0"}),
+    rclcpp::Parameter("settle_time", 0.0),
+  });
+  ASSERT_TRUE(node_->ok());
+  ASSERT_GE(TickUntil(Phase::RUN), 0);
+  node_->Tick(0.5);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 1);
+  EXPECT_EQ(GetMode(node_->command(), "load"), 2);
+}
+
+// 送信を止める step の間は 1 つも出さない。終わると、同じ値で続ける
+TEST_F(SequenceNodeTest, SilenceStopsPublishing)
+{
+  Make({
+    Steps({"chassis_x 0.3 100.0 0.1", "silence 0.5", "chassis_x 0 0 0.2"}),
+    rclcpp::Parameter("settle_time", 0.0),
+  });
+  ASSERT_TRUE(node_->ok());
+  ASSERT_GE(TickUntil(Phase::RUN), 0);
+  Tick(15);
+  const size_t before = node_->published();
+  Tick(40);
+  EXPECT_EQ(node_->published(), before);
+  EXPECT_EQ(node_->phase(), Phase::RUN);
+  Tick(10);
+  EXPECT_GT(node_->published(), before);
+  EXPECT_NEAR(node_->command().chassis_vel.x, 0.3, 1e-6);
+}
+
+// 送信を止めている間の Ctrl-C でも、終わりの指令を出す
+TEST_F(SequenceNodeTest, StopDuringSilenceSendsExitCommand)
+{
+  Make({
+    Steps({"mode:fire 1 0.1", "chassis_x 0.3 100.0 0.1", "silence 5.0"}),
+    rclcpp::Parameter("settle_time", 0.0),
+  });
+  ASSERT_TRUE(node_->ok());
+  ASSERT_GE(TickUntil(Phase::RUN), 0);
+  Tick(50);
+  const size_t before = node_->published();
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 1);
+  node_->RequestStop();
+  Tick(1);
+  EXPECT_GT(node_->published(), before);
+  EXPECT_DOUBLE_EQ(node_->command().chassis_vel.x, 0.0);
+  EXPECT_EQ(GetMode(node_->command(), "fire"), 0);
+  EXPECT_GE(TickUntil(Phase::DONE), 0);
+}
+
+// config/sequence/ の並びが、どれも読めて最後まで流れる。車体を動かす並びは、指令の速度を足し合わせた位置が
+// 中心から 0.13 m を超えず、中心に戻る（台上だけで流す gamma_silence は除く）
+TEST_F(SequenceNodeTest, ConfigFilesPlayToTheEnd)
+{
+  for (const std::string name : {"gamma_gimbal_yaw", "gamma_gimbal_pitch", "gamma_body",
+      "gamma_silence", "gamma_feed", "gamma_drive", "gamma_spin", "gamma_lean_drive"})
+  {
+    node_.reset();
+    node_ = std::make_shared<SequencePlayer>(
+      rclcpp::NodeOptions().arguments(
+        {"--ros-args", "--params-file", std::string(SEQUENCE_CONFIG_DIR) + "/" + name + ".yaml"}));
+    ASSERT_TRUE(node_->ok()) << name;
+    ASSERT_GE(TickUntil(Phase::RUN), 0) << name;
+    double x = 0.0;
+    double y = 0.0;
+    double wz = 0.0;
+    double far = 0.0;
+    for (int i = 0; i < 100000 && node_->phase() == Phase::RUN; ++i) {
+      node_->Tick(DT);
+      const ReferenceCommand & cmd = node_->command();
+      x += cmd.chassis_vel.x * DT;
+      y += cmd.chassis_vel.y * DT;
+      wz += cmd.chassis_vel.z * DT;
+      far = std::max(far, std::hypot(x, y));
+    }
+    ASSERT_EQ(node_->phase(), Phase::EXIT) << name;
+    for (const std::string mode : {"load", "fire", "chassis"}) {
+      EXPECT_EQ(GetMode(node_->command(), mode), 0) << name;
+    }
+    if (name != "gamma_silence") {
+      EXPECT_LE(far, 0.13) << name;
+      EXPECT_NEAR(std::hypot(x, y), 0.0, 0.02) << name;
+      EXPECT_NEAR(wz, 0.0, 0.05) << name;
+    }
+  }
 }
 
 TEST_F(SequenceNodeTest, RepeatsTheSequence)
@@ -256,8 +388,10 @@ TEST_F(SequenceNodeTest, RefusesBadParameters)
 {
   const std::vector<std::vector<rclcpp::Parameter>> cases = {
     {},                                                  // steps が無い
-    {Steps({"yaw_joint 0.2 1.0 0.1", "yaw_joint 0.2"})},  // 読めない段
+    {Steps({"yaw_joint 0.2 1.0 0.1", "yaw_joint 0.2"})},  // 読めない step
     {Steps({"elbow_joint 0.2 1.0 0.1"})},                 // 知らないチャンネル
+    {Steps({"mode:spin 1 1.0"})},                         // 知らないモード
+    {Steps({"silence 0.01"})},                            // 短すぎる
     {Steps({"pitch_joint 0.6 1.0 0.1"}),                  // limit を超える
       rclcpp::Parameter("limit.pitch_joint", std::vector<double>{-0.2, 0.45})},
     {Steps({"pitch_joint 0.1 1.0 0.1"}),                  // 繰り返すと limit を超える
@@ -359,7 +493,7 @@ TEST_F(SequenceNodeTest, StopsWhenAnotherNodeStartsPublishing)
   }
 }
 
-// 関節の目標（motor_commands）と関節角（joint_states）、IMU を流し込んで、段ごとの数字が出る
+// 関節の目標（motor_commands）と関節角（joint_states）、IMU を流し込んで、step ごとの数字が出る
 class SequenceMeasureTest : public SequenceNodeTest
 {
 protected:
@@ -572,7 +706,7 @@ TEST_F(SequenceMeasureTest, MeasuresWithoutMotorCommands)
   EXPECT_NEAR(r.joint.settle_time, 0.23f, 0.04f);
 }
 
-// 待つだけの段（動かす量 0）は、結果に入れない
+// 待つだけの step（動かす量 0）は、結果に入れない
 TEST_F(SequenceMeasureTest, WaitStepsAreNotReported)
 {
   Make({
